@@ -1,0 +1,96 @@
+# PentestAGENT
+
+**A human-in-the-loop control panel for [PentestGPT](https://github.com/GreyDGL/PentestGPT)'s agentic mode — powered by PentestGPT.**
+
+PentestAGENT is a thin, self-hostable web UI (FastAPI + React) that wraps PentestGPT's
+autonomous agent so you stay in control: launch an engagement from a form, watch every
+reasoning step and command **live**, chat with an advisor, and — when you want it —
+**approve or deny every single command before it runs**.
+
+> ⚠️ **Authorized security testing only.** PentestAGENT drives an autonomous offensive
+> agent. Use it **exclusively** against systems you own or are **explicitly authorized**
+> to test (your own lab, TryHackMe/HackTheBox, or an engagement with written permission).
+> **We do not support, endorse, or condone any illegal use.** See
+> **[DISCLAIMER.md](DISCLAIMER.md)** — by using this software you accept it.
+
+---
+
+## What it does
+
+- **🖥️ ChatGPT-style UI** — sidebar with sessions, a start form, and live views.
+- **🎯 Start a pentest** — target, goal, model, effort, budgets, in one form.
+- **📡 Live view** — the agent's plan, reasoning, **exact commands**, results, and cost, streamed as it works.
+- **🧠 Control levels:**
+  | Mode | Behavior |
+  |---|---|
+  | **Autonomous** | the agent runs by itself (fastest) |
+  | **Ask me questions** | autonomous, but pauses to ask you when it needs a decision |
+  | **Approve every command** | the agent has **no shell** of its own — every command needs your approval (you can edit it first) |
+- **💬 Chat mode** — a Claude-backed pentest advisor for commands, methodology, and reading output.
+
+PentestAGENT does **not** fork or redistribute PentestGPT. It ships a small overlay that is
+applied to *your own* PentestGPT checkout at install time (one new module + a tiny, reversible
+patch that gates the executor behind the approval tool).
+
+## Architecture
+
+```
+Browser ──SSH tunnel──▶ Vite/React (5173) ──/api proxy──▶ FastAPI (8800)
+                                                           │  reads runs/*/state.sqlite3 + traces
+                                                           │  launches `pentestgpt-agent`
+                                                           ▼
+                                               PentestGPT agent  ──(control mode)──▶  gated run_command / ask_human
+                                                                                      (operator approves in the UI)
+```
+
+## Requirements
+
+- A **PentestGPT** checkout (`git clone https://github.com/GreyDGL/PentestGPT.git`)
+- **Python 3.11+**, **Node 18+**
+- **[uv](https://astral.sh/uv)** (PentestGPT's agent runner)
+- The **`claude` CLI**, installed and authenticated (the agent backend + chat use it)
+- A Linux pentest host with your tools (Kali recommended)
+
+## Install
+
+```bash
+# 1) get PentestGPT (if you don't have it)
+git clone https://github.com/GreyDGL/PentestGPT.git ~/PentestGPT
+
+# 2) get PentestAGENT and set it up
+git clone <your-private-repo-url> ~/pentestagent
+cd ~/pentestagent
+./setup.sh                      # finds ~/PentestGPT, overlays the add-on, installs deps
+# (custom path:  PENTESTGPT_DIR=/path/to/PentestGPT ./setup.sh)
+```
+
+## Run
+
+```bash
+./run.sh
+# open http://localhost:5173
+# remote host?  ssh -L 5173:127.0.0.1:5173 <user>@<host>   then open http://localhost:5173
+```
+
+Both services bind to **127.0.0.1 only** — reach them through an SSH tunnel, never expose them.
+
+## Security
+
+- Binds to localhost; use an SSH tunnel. **Do not** expose ports 8800/5173 to a network.
+- It controls an offensive agent and can run arbitrary commands on the host — treat access as privileged.
+- Keep your firewall tight (e.g., deny inbound except management SSH).
+- Prefer **Approve every command** mode when testing anything unfamiliar.
+
+## Legal & ethical use
+
+PentestAGENT is for **authorized** security testing and education **only**. You are solely
+responsible for how you use it and for having permission for every target. The authors do
+not support or condone illegal activity. Read **[DISCLAIMER.md](DISCLAIMER.md)**.
+
+## License & credits
+
+- PentestAGENT is released under the **MIT License** — see [LICENSE](LICENSE).
+- Built as an add-on for **[PentestGPT](https://github.com/GreyDGL/PentestGPT)** by Grey_D,
+  also MIT-licensed — see [NOTICE](NOTICE). PentestGPT is a separate project; PentestAGENT is
+  not affiliated with or endorsed by its authors.
+- "powered by PentestGPT".

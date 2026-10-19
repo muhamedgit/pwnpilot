@@ -1,0 +1,105 @@
+"""UI control tools for human-in-the-loop pentest runs.
+
+Injected into the executor (via ``tools="pentestgpt_agent.ui_tools:REGISTRY"``)
+when the Control Panel launches a run in a controlled mode. In READ_ONLY sandbox
+the backend's own shell is removed, so ``run_command`` becomes the ONLY way the
+agent can execute anything — every command is gated on operator approval.
+
+Communication with the UI is file-based, under the run directory:
+  control.jsonl   append-only log of requests (approval / question)
+  decisions.json  {item_id: {"action": "approve|deny|answer", "note"|"answer": ...}}
+
+Env (set by the backend when spawning the agent):
+  PGPT_RUN_ID, PGPT_RUNS_DIR, PGPT_WORKDIR
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import time
+import uuid
+from pathlib import Path
+
+from unified_agent import ToolRegistry
+
+REGISTRY = ToolRegistry(server_name="pgpt")
+
+_POLL = 1.0
+_TIMEOUT = 3600.0
+
+
+def _run_dir() -> Path:
+    base = Path(os.environ.get("PGPT_RUNS_DIR", "."))
+    rid = os.environ.get("PGPT_RUN_ID", "unknown")
+    d = base / rid
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _append(entry: dict) -> None:
+    p = _run_dir() / "control.jsonl"
+    with open(p, "a", encoding="utf-8") as f:
+        f.write(json.dumps(entry) + "\n")
+        f.flush()
+        os.fsync(f.fileno())
+
+
+def _read_decision(item_id: str) -> dict | None:
+    dp = _run_dir() / "decisions.json"
+    if not dp.exists():
+        return None
+    try:
+        d = json.loads(dp.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    return d.get(item_id)
+
+
+async def _wait(item_id: str) -> dict:
+    start = time.time()
+    while time.time() - start < _TIMEOUT:
+        dec = _read_decision(item_id)
+        if dec is not None:
+            return dec
+        await asyncio.sleep(_POLL)
+    return {"action": "deny", "note": "operator did not respond in time"}
+
+
+@REGISTRY.tool(description="Request operator approval, then execute a shell command on the attack host. Use this for EVERY command; it blocks until the operator approves or denies.")
+async def run_command(command: str, description: str = "") -> str:
+    """Ask the operator to approve a shell command, then run it and return output."""
+    item_id = "cmd-" + uuid.uuid4().hex[:10]
+    _append({
+        "id": item_id, "type": "approval", "command": command,
+        "description": description, "ts": time.time(), "status": "pending",
+    })
+    dec = await _wait(item_id)
+    if dec.get("action") != "approve":
+        note = dec.get("note") or "denied by operator"
+        return f"[DENIED] The operator declined to run this command. Reason: {note}. Choose a different approach."
+    cwd = os.environ.get("PGPT_WORKDIR") or os.path.expanduser("~")
+    edited = dec.get("command") or command  # operator may edit before approving
+    try:
+        proc = await asyncio.create_subprocess_shell(
+            edited, cwd=cwd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+        )
+        out, _ = await asyncio.wait_for(proc.communicate(), timeout=1800)
+        text = out.decode("utf-8", "replace")
+        return f"$ {edited}\n{text}\n[exit {proc.returncode}]"
+    except asyncio.TimeoutError:
+        return f"[TIMEOUT] command exceeded 30 min: {edited}"
+    except Exception as exc:
+        return f"[ERROR] {exc}"
+
+
+@REGISTRY.tool(description="Ask the human operator a question and wait for their answer. Use when you need a decision, scope clarification, credentials, or guidance.")
+async def ask_human(question: str) -> str:
+    """Pause and ask the operator a free-text question; returns their answer."""
+    item_id = "q-" + uuid.uuid4().hex[:10]
+    _append({
+        "id": item_id, "type": "question", "question": question,
+        "ts": time.time(), "status": "pending",
+    })
+    dec = await _wait(item_id)
+    return dec.get("answer") or dec.get("note") or "(no answer provided)"

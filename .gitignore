@@ -1,0 +1,16 @@
+# python
+__pycache__/
+*.pyc
+backend/.venv/
+.venv/
+# node
+node_modules/
+frontend/dist/
+# logs & runtime
+*.log
+runs/
+decisions.json
+control.jsonl
+# env / secrets
+.env
+*.local
