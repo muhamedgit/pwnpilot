@@ -1,4 +1,4 @@
-PentestAGENT
+PwnPilot
 Copyright (c) 2026 Muhamed
 
 This product is an add-on for PentestGPT and is designed to be used alongside it.
@@ -8,10 +8,10 @@ PentestGPT
   Copyright (c) 2023 Grey_D
   Licensed under the MIT License.
 
-PentestAGENT ships an overlay (one new module and a small, reversible patch) that is
-applied to the user's own PentestGPT checkout at install time. PentestAGENT does not
-redistribute PentestGPT's source code. PentestGPT is an independent project; PentestAGENT
+PwnPilot ships an overlay (one new module and a small, reversible patch) that is
+applied to the user's own PentestGPT checkout at install time. PwnPilot does not
+redistribute PentestGPT's source code. PentestGPT is an independent project; PwnPilot
 is not affiliated with or endorsed by its authors.
 
-PentestAGENT uses the Anthropic "claude" CLI as the agent/chat backend. Anthropic and
-Claude are trademarks of Anthropic. PentestAGENT is not affiliated with Anthropic.
+PwnPilot uses the Anthropic "claude" CLI as the agent/chat backend. Anthropic and
+Claude are trademarks of Anthropic. PwnPilot is not affiliated with Anthropic.

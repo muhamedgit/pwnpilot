@@ -1,11 +1,11 @@
 # Disclaimer, Legal Notice & Acceptable Use
 
-**Read this before using PentestAGENT. By downloading, installing, or using this software you
+**Read this before using PwnPilot. By downloading, installing, or using this software you
 agree to everything below. If you do not agree, do not use it.**
 
 ## 1. Authorized use only
 
-PentestAGENT orchestrates an **autonomous offensive-security agent** that can scan, exploit,
+PwnPilot orchestrates an **autonomous offensive-security agent** that can scan, exploit,
 and execute arbitrary commands against a target. It is provided **exclusively** for:
 
 - systems you **own**, or
@@ -17,8 +17,8 @@ Using it against any system without clear authorization is almost certainly **il
 
 ## 2. No endorsement of illegal activity
 
-The authors and contributors of PentestAGENT **do not support, encourage, endorse, or condone
-any illegal or unauthorized use** of this software, in any way. PentestAGENT is a tool; the
+The authors and contributors of PwnPilot **do not support, encourage, endorse, or condone
+any illegal or unauthorized use** of this software, in any way. PwnPilot is a tool; the
 responsibility for its use rests entirely with the user.
 
 ## 3. Your responsibility
@@ -46,14 +46,14 @@ use, **even if advised of the possibility of such damage**.
 
 ## 5. Educational purpose
 
-PentestAGENT exists to help security professionals, students, and researchers learn and work
+PwnPilot exists to help security professionals, students, and researchers learn and work
 **safely and lawfully**. It mirrors and adopts the acceptable-use stance of the underlying
 [PentestGPT](https://github.com/GreyDGL/PentestGPT) project: *"for educational purposes and
 authorized security testing only."*
 
 ## 6. Not affiliated
 
-PentestAGENT is an independent add-on. It is **not affiliated with, sponsored by, or endorsed
+PwnPilot is an independent add-on. It is **not affiliated with, sponsored by, or endorsed
 by** the PentestGPT project or its authors, Anthropic, or any tool vendor referenced herein.
 
 ---

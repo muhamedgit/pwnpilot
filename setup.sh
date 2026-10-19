@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# PentestAGENT — one-command setup.
+# PwnPilot — one-command setup.
 # Prereqs: a PentestGPT checkout, Python 3.11+, Node 18+, and the `claude` CLI (authenticated).
 set -euo pipefail
 cd "$(dirname "$0")"
 ROOT="$(pwd)"
 
-echo "==> PentestAGENT setup"
+echo "==> PwnPilot setup"
 
 # 1) locate PentestGPT
 PGPT="${PENTESTGPT_DIR:-$HOME/PentestGPT}"

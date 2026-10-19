@@ -52,7 +52,7 @@ export default function App() {
   return (
     <div className="app">
       <aside className="sidebar">
-        <div className="brand">🛡️ PentestGPT</div>
+        <div className="brand">🛡️ PwnPilot</div>
         <button className="newbtn" onClick={() => setView('new')}>＋ New session</button>
         <button className="newbtn ghost" onClick={newChat}>💬 New chat</button>
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PentestAGENT add-on installer.
+"""PwnPilot add-on installer.
 
 Overlays the human-in-the-loop control hooks onto a PentestGPT checkout:
   1. copies ui_tools.py into pentestgpt_agent (the gated run_command / ask_human tools)

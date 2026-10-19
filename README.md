@@ -1,13 +1,13 @@
-# PentestAGENT
+# PwnPilot
 
 **A human-in-the-loop control panel for [PentestGPT](https://github.com/GreyDGL/PentestGPT)'s agentic mode — powered by PentestGPT.**
 
-PentestAGENT is a thin, self-hostable web UI (FastAPI + React) that wraps PentestGPT's
+PwnPilot is a thin, self-hostable web UI (FastAPI + React) that wraps PentestGPT's
 autonomous agent so you stay in control: launch an engagement from a form, watch every
 reasoning step and command **live**, chat with an advisor, and — when you want it —
 **approve or deny every single command before it runs**.
 
-> ⚠️ **Authorized security testing only.** PentestAGENT drives an autonomous offensive
+> ⚠️ **Authorized security testing only.** PwnPilot drives an autonomous offensive
 > agent. Use it **exclusively** against systems you own or are **explicitly authorized**
 > to test (your own lab, TryHackMe/HackTheBox, or an engagement with written permission).
 > **We do not support, endorse, or condone any illegal use.** See
@@ -28,7 +28,7 @@ reasoning step and command **live**, chat with an advisor, and — when you want
   | **Approve every command** | the agent has **no shell** of its own — every command needs your approval (you can edit it first) |
 - **💬 Chat mode** — a Claude-backed pentest advisor for commands, methodology, and reading output.
 
-PentestAGENT does **not** fork or redistribute PentestGPT. It ships a small overlay that is
+PwnPilot does **not** fork or redistribute PentestGPT. It ships a small overlay that is
 applied to *your own* PentestGPT checkout at install time (one new module + a tiny, reversible
 patch that gates the executor behind the approval tool).
 
@@ -57,9 +57,9 @@ Browser ──SSH tunnel──▶ Vite/React (5173) ──/api proxy──▶ Fa
 # 1) get PentestGPT (if you don't have it)
 git clone https://github.com/GreyDGL/PentestGPT.git ~/PentestGPT
 
-# 2) get PentestAGENT and set it up
-git clone <your-private-repo-url> ~/pentestagent
-cd ~/pentestagent
+# 2) get PwnPilot and set it up
+git clone <your-private-repo-url> ~/pwnpilot
+cd ~/pwnpilot
 ./setup.sh                      # finds ~/PentestGPT, overlays the add-on, installs deps
 # (custom path:  PENTESTGPT_DIR=/path/to/PentestGPT ./setup.sh)
 ```
@@ -83,14 +83,14 @@ Both services bind to **127.0.0.1 only** — reach them through an SSH tunnel, n
 
 ## Legal & ethical use
 
-PentestAGENT is for **authorized** security testing and education **only**. You are solely
+PwnPilot is for **authorized** security testing and education **only**. You are solely
 responsible for how you use it and for having permission for every target. The authors do
 not support or condone illegal activity. Read **[DISCLAIMER.md](DISCLAIMER.md)**.
 
 ## License & credits
 
-- PentestAGENT is released under the **MIT License** — see [LICENSE](LICENSE).
+- PwnPilot is released under the **MIT License** — see [LICENSE](LICENSE).
 - Built as an add-on for **[PentestGPT](https://github.com/GreyDGL/PentestGPT)** by Grey_D,
-  also MIT-licensed — see [NOTICE](NOTICE). PentestGPT is a separate project; PentestAGENT is
+  also MIT-licensed — see [NOTICE](NOTICE). PentestGPT is a separate project; PwnPilot is
   not affiliated with or endorsed by its authors.
 - "powered by PentestGPT".

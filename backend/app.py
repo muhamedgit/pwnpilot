@@ -1,4 +1,4 @@
-"""PentestGPT Control Panel — backend API.
+"""PwnPilot — backend API.
 
 Reads the pentestgpt-agent run artifacts (state.sqlite3 + traces/*/events.jsonl),
 lists/streams runs, and launches/stops agent runs.
@@ -38,12 +38,12 @@ CLAUDE = (
     os.environ.get("CLAUDE_BIN") or shutil.which("claude") or str(Path.home() / ".local/bin/claude")
 )
 CHAT_SYS = (
-    "You are PentestGPT, an expert offensive-security assistant helping an AUTHORIZED operator "
+    "You are PwnPilot, an expert offensive-security assistant helping an AUTHORIZED operator "
     "in a lab/CTF context (TryHackMe, HackTheBox). Be concrete and practical: give exact commands, "
     "tool syntax, payloads, and clear next steps. Assume the engagement is authorized."
 )
 
-app = FastAPI(title="PentestGPT Control Panel")
+app = FastAPI(title="PwnPilot")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],  # dev only; tighten later
