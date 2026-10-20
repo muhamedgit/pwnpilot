@@ -1,0 +1,167 @@
+// Shared API types — mirror the shapes returned by backend/app.py.
+
+export interface RunSummary {
+  run_id: string
+  status: string
+  db_status: string
+  revision: number | null
+  target: string | null
+  goal: string | null
+  model: string | null
+  backend: string | null
+  alive: boolean
+  last_activity: number
+  mtime: number
+  // PP-03 meta additions (optional for older runs without meta.json):
+  name?: string | null
+  out_of_scope?: string | null
+  control?: string | null
+}
+
+export interface Task {
+  task_id: string
+  kind: string
+  status: string
+  target: string | null
+  objective: string | null
+}
+
+export interface Attempt {
+  attempt_id: string
+  task_id: string
+  status: string
+  summary: string | null
+  failure_kind: string | null
+  failure_message: string | null
+}
+
+export interface Observation {
+  task_id: string
+  attempt_id: string
+  statement: string
+}
+
+export interface RunDetail extends RunSummary {
+  tasks: Task[]
+  attempts: Attempt[]
+  observations: Observation[]
+  error?: string
+}
+
+export type DecisionAction = 'approve' | 'deny' | 'answer'
+
+export interface Decision {
+  action: DecisionAction
+  note?: string
+  answer?: string
+  command?: string // operator-edited command on approve
+}
+
+export interface ControlItem {
+  id: string
+  type: 'approval' | 'question'
+  command?: string
+  description?: string
+  question?: string
+  ts: number
+  status: string
+  resolved: boolean
+  decision: Decision | null
+}
+
+export interface ControlList {
+  items: ControlItem[]
+  pending: ControlItem[]
+}
+
+export type ControlLevel = 'none' | 'ask' | 'approval'
+export type Backend = 'claude' | 'codex'
+
+export interface LaunchReq {
+  target: string
+  goal: string
+  name?: string
+  out_of_scope?: string
+  backend?: Backend
+  model?: string
+  effort?: string
+  executor_max_turns?: number
+  max_decisions?: number
+  control?: ControlLevel | null
+  authorized?: boolean
+}
+
+export interface LaunchResp {
+  run_id: string
+  pid: number
+  control: string | null
+}
+
+export interface ChatMsg {
+  role: 'user' | 'assistant'
+  content: string
+}
+
+// --- Streaming (SSE) events from /api/runs/{id}/stream ---
+export interface EpisodeEvent {
+  episode: string
+  role: 'supervisor' | 'executor'
+  label: string | null
+}
+
+export type StreamMessage =
+  | { kind: 'think'; text: string; episode?: string }
+  | { kind: 'command'; command: string; desc?: string | null; episode?: string }
+  | { kind: 'tool'; name: string; input: unknown; episode?: string }
+  | { kind: 'result'; output: string; is_error: boolean; episode?: string }
+  | { kind: 'turn_end'; success?: boolean; cost_usd?: number | null; error?: string | null; episode?: string }
+  | {
+      kind: 'plan'
+      summary?: string | null
+      new_tasks?: string[]
+      finish?: unknown
+      episode?: string
+    }
+
+// --- Findings (PP-05) ---
+export type Severity = 'critical' | 'high' | 'medium' | 'low'
+export type FindingStatus = 'open' | 'needs-review' | 'confirmed'
+
+export interface Finding {
+  id: string
+  title: string
+  severity: Severity
+  cvss?: number | null
+  status: FindingStatus
+  description?: string
+  remediation?: string
+  tags: string[]
+  ts?: number
+}
+
+export type NewFinding = Omit<Finding, 'id' | 'ts'> & { id?: string }
+
+// --- Settings (PP-07) ---
+export interface ProviderKeyState {
+  set: boolean
+  masked: string | null
+}
+
+export interface AuthStatus {
+  claude: boolean
+  codex: boolean
+}
+
+export interface Settings {
+  reasoning_model: string | null
+  parsing_model: string | null
+  providers: Record<string, ProviderKeyState> // openai, anthropic, gemini, deepseek, ollama
+  auth: AuthStatus
+}
+
+export interface SettingsUpdate {
+  reasoning_model?: string | null
+  parsing_model?: string | null
+  // only non-empty values are written; empty/omitted leaves the key untouched
+  providers?: Record<string, string>
+}

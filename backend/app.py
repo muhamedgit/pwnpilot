@@ -21,7 +21,7 @@ from typing import Any, AsyncIterator
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import PlainTextResponse, StreamingResponse
 from pydantic import BaseModel
 from sse_starlette.sse import EventSourceResponse
 
@@ -33,6 +33,10 @@ PENTESTGPT_DIR = Path(
 ).expanduser()
 AGENT_DIR = PENTESTGPT_DIR / "pentestgpt_agent"
 RUNS_DIR = AGENT_DIR / "runs"
+# Legacy provider config (.env). Override with PWNPILOT_ENV_FILE.
+ENV_FILE = Path(
+    os.environ.get("PWNPILOT_ENV_FILE", str(PENTESTGPT_DIR / ".env"))
+).expanduser()
 UV = os.environ.get("UV_BIN") or shutil.which("uv") or str(Path.home() / ".local/bin/uv")
 CLAUDE = (
     os.environ.get("CLAUDE_BIN") or shutil.which("claude") or str(Path.home() / ".local/bin/claude")
@@ -102,6 +106,26 @@ def _mark_failed(run_id: str) -> None:
         pass
 
 
+def _meta_path(run_id: str) -> Path:
+    return RUNS_DIR / run_id / "meta.json"
+
+
+def _read_meta(run_id: str) -> dict[str, Any]:
+    p = _meta_path(run_id)
+    if p.exists():
+        try:
+            return json.loads(p.read_text())
+        except Exception:
+            return {}
+    return {}
+
+
+def _write_meta(run_id: str, meta: dict[str, Any]) -> None:
+    d = RUNS_DIR / run_id
+    d.mkdir(parents=True, exist_ok=True)
+    _meta_path(run_id).write_text(json.dumps(meta, ensure_ascii=False, indent=2))
+
+
 def _run_summary(run_id: str) -> dict[str, Any]:
     d = RUNS_DIR / run_id
     cfg = {}
@@ -134,15 +158,20 @@ def _run_summary(run_id: str) -> dict[str, Any]:
     tgt = cfg.get("targets") or cfg.get("target")
     if isinstance(tgt, list):
         tgt = ", ".join(tgt)
+    meta = _read_meta(run_id)
     return {
         "run_id": run_id,
         "status": status,
         "db_status": db_status,
         "revision": revision,
-        "target": tgt,
-        "goal": cfg.get("goal"),
-        "model": cfg.get("model"),
-        "backend": cfg.get("backend"),
+        "target": tgt or meta.get("target"),
+        "goal": cfg.get("goal") or meta.get("goal"),
+        "model": cfg.get("model") or meta.get("model"),
+        "backend": cfg.get("backend") or meta.get("backend"),
+        "name": meta.get("name"),
+        "out_of_scope": meta.get("out_of_scope"),
+        "control": meta.get("control"),
+        "authorized": meta.get("authorized", False),
         "alive": alive,
         "last_activity": last_activity,
         "mtime": d.stat().st_mtime if d.exists() else 0,
@@ -289,11 +318,15 @@ async def _event_stream(run_id: str) -> AsyncIterator[dict[str, Any]]:
 class LaunchReq(BaseModel):
     target: str
     goal: str
+    name: str | None = None
+    out_of_scope: str | None = None
+    backend: str = "claude"  # claude | codex
     model: str | None = "opus"
     effort: str | None = "high"
     executor_max_turns: int = 20
     max_decisions: int = 120
-    control: str | None = None  # None | "approval" | "ask"
+    control: str | None = None  # None | "none" | "approval" | "ask"
+    authorized: bool = False
 
 
 class Decision(BaseModel):
@@ -311,6 +344,216 @@ class ChatMsg(BaseModel):
 class ChatReq(BaseModel):
     messages: list[ChatMsg]
     model: str | None = "sonnet"
+
+
+class NewFinding(BaseModel):
+    title: str
+    severity: str = "medium"  # critical | high | medium | low
+    cvss: float | None = None
+    status: str = "open"  # open | needs-review | confirmed
+    description: str | None = None
+    remediation: str | None = None
+    tags: list[str] = []
+
+
+class FindingPatch(BaseModel):
+    title: str | None = None
+    severity: str | None = None
+    cvss: float | None = None
+    status: str | None = None
+    description: str | None = None
+    remediation: str | None = None
+    tags: list[str] | None = None
+
+
+class SettingsUpdate(BaseModel):
+    reasoning_model: str | None = None
+    parsing_model: str | None = None
+    # provider id -> secret; empty/omitted values leave the stored key untouched
+    providers: dict[str, str] | None = None
+
+
+# provider id -> .env variable holding its key/host
+PROVIDER_ENV = {
+    "openai": "OPENAI_API_KEY",
+    "anthropic": "ANTHROPIC_API_KEY",
+    "gemini": "GEMINI_API_KEY",
+    "deepseek": "DEEPSEEK_API_KEY",
+    "ollama": "OLLAMA_HOST",
+}
+REASONING_MODEL_ENV = "PGPT_REASONING_MODEL"
+PARSING_MODEL_ENV = "PGPT_PARSING_MODEL"
+
+
+# ----------------------------- settings store -----------------------------
+def _read_env_file() -> dict[str, str]:
+    out: dict[str, str] = {}
+    if not ENV_FILE.exists():
+        return out
+    for line in ENV_FILE.read_text(encoding="utf-8").splitlines():
+        s = line.strip()
+        if not s or s.startswith("#") or "=" not in s:
+            continue
+        k, _, v = s.partition("=")
+        out[k.strip()] = v.strip()
+    return out
+
+
+def _write_env_merge(updates: dict[str, str]) -> None:
+    """Merge updates into .env, preserving unrelated lines, comments, and order.
+
+    Localhost-only service; writes stay on 127.0.0.1. Secrets are never logged.
+    """
+    ENV_FILE.parent.mkdir(parents=True, exist_ok=True)
+    lines = ENV_FILE.read_text(encoding="utf-8").splitlines() if ENV_FILE.exists() else []
+    remaining = dict(updates)
+    out: list[str] = []
+    for line in lines:
+        s = line.strip()
+        if s and not s.startswith("#") and "=" in s:
+            k = s.partition("=")[0].strip()
+            if k in remaining:
+                out.append(f"{k}={remaining.pop(k)}")
+                continue
+        out.append(line)
+    for k, v in remaining.items():
+        out.append(f"{k}={v}")
+    ENV_FILE.write_text("\n".join(out) + ("\n" if out else ""), encoding="utf-8")
+
+
+def _mask(value: str) -> str:
+    v = (value or "").strip()
+    if len(v) <= 4:
+        return "••••"
+    return "••••" + v[-4:]
+
+
+def _cli_authenticated(name: str) -> bool:
+    """Best-effort, read-only check whether an agentic CLI is logged in.
+
+    Looks only for credential files the CLIs write; never spawns a login.
+    """
+    home = Path.home()
+    # Only credential/token stores count — NOT config files like ~/.claude.json,
+    # which exist even when logged out (would be a false "authenticated").
+    candidates = {
+        "claude": [home / ".claude" / ".credentials.json"],
+        "codex": [home / ".codex" / "auth.json", home / ".config" / "codex" / "auth.json"],
+    }
+    return any(p.exists() for p in candidates.get(name, []))
+
+
+def _settings_payload() -> dict[str, Any]:
+    env = _read_env_file()
+    providers: dict[str, Any] = {}
+    for pid, var in PROVIDER_ENV.items():
+        val = env.get(var, "")
+        providers[pid] = {"set": bool(val), "masked": _mask(val) if val else None}
+    return {
+        "reasoning_model": env.get(REASONING_MODEL_ENV) or None,
+        "parsing_model": env.get(PARSING_MODEL_ENV) or None,
+        "providers": providers,
+        "auth": {"claude": _cli_authenticated("claude"), "codex": _cli_authenticated("codex")},
+    }
+
+
+# ----------------------------- findings store -----------------------------
+SEVERITY_ORDER = ["critical", "high", "medium", "low"]
+VALID_SEVERITY = set(SEVERITY_ORDER)
+VALID_STATUS = {"open", "needs-review", "confirmed"}
+VALID_BACKEND = {"claude", "codex"}
+
+
+def _validate_finding_fields(severity: str | None, status: str | None) -> None:
+    if severity is not None and severity not in VALID_SEVERITY:
+        raise HTTPException(422, f"severity must be one of {sorted(VALID_SEVERITY)}")
+    if status is not None and status not in VALID_STATUS:
+        raise HTTPException(422, f"status must be one of {sorted(VALID_STATUS)}")
+
+
+def _findings_path(run_id: str) -> Path:
+    return RUNS_DIR / run_id / "findings.jsonl"
+
+
+def _read_findings(run_id: str) -> list[dict[str, Any]]:
+    p = _findings_path(run_id)
+    if not p.exists():
+        return []
+    out: list[dict[str, Any]] = []
+    for line in p.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            out.append(json.loads(line))
+        except Exception:
+            continue
+    return out
+
+
+def _write_findings(run_id: str, items: list[dict[str, Any]]) -> None:
+    d = RUNS_DIR / run_id
+    d.mkdir(parents=True, exist_ok=True)
+    _findings_path(run_id).write_text(
+        "\n".join(json.dumps(it, ensure_ascii=False) for it in items) + ("\n" if items else ""),
+        encoding="utf-8",
+    )
+
+
+def _sev_rank(sev: str) -> int:
+    s = (sev or "").lower()
+    return SEVERITY_ORDER.index(s) if s in SEVERITY_ORDER else len(SEVERITY_ORDER)
+
+
+def _build_report(run_id: str) -> str:
+    meta = _read_meta(run_id)
+    summ = _run_summary(run_id)
+    name = meta.get("name") or summ.get("goal") or run_id
+    target = meta.get("target") or summ.get("target") or "—"
+    findings = sorted(_read_findings(run_id), key=lambda f: _sev_rank(f.get("severity", "")))
+
+    lines: list[str] = [f"# Engagement report — {name}", ""]
+    lines.append(f"- **Target:** {target}")
+    if meta.get("out_of_scope"):
+        lines.append(f"- **Out of scope:** {meta['out_of_scope']}")
+    lines.append(f"- **Run ID:** `{run_id}`")
+    lines.append(f"- **Findings:** {len(findings)}")
+    lines.append("")
+
+    counts = {s: sum(1 for f in findings if (f.get('severity') or '').lower() == s) for s in SEVERITY_ORDER}
+    lines.append("## Summary")
+    lines.append("")
+    lines.append("| Severity | Count |")
+    lines.append("| --- | --- |")
+    for s in SEVERITY_ORDER:
+        lines.append(f"| {s.capitalize()} | {counts[s]} |")
+    lines.append("")
+
+    lines.append("## Findings")
+    lines.append("")
+    if not findings:
+        lines.append("_No findings recorded._")
+    for s in SEVERITY_ORDER:
+        group = [f for f in findings if (f.get("severity") or "").lower() == s]
+        if not group:
+            continue
+        lines.append(f"### {s.capitalize()}")
+        lines.append("")
+        for f in group:
+            cvss = f" (CVSS {f['cvss']})" if f.get("cvss") is not None else ""
+            lines.append(f"#### {f.get('title', 'Untitled')}{cvss}")
+            lines.append("")
+            lines.append(f"- **Status:** {f.get('status', 'open')}")
+            if f.get("tags"):
+                lines.append(f"- **Tags:** {', '.join(f['tags'])}")
+            if f.get("description"):
+                lines.append("")
+                lines.append(f["description"])
+            if f.get("remediation"):
+                lines.append("")
+                lines.append(f"**Remediation:** {f['remediation']}")
+            lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
 
 
 # ----------------------------- routes -----------------------------
@@ -338,14 +581,13 @@ async def run_stream(run_id: str) -> EventSourceResponse:
     return EventSourceResponse(_event_stream(run_id))
 
 
-@app.post("/api/launch")
-def launch(req: LaunchReq) -> dict[str, Any]:
-    run_id = "trial-" + uuid.uuid4().hex[:12]
+def _build_launch_cmd(req: LaunchReq, run_id: str) -> list[str]:
+    """Pure: the pentestgpt-agent argv for a launch request (no side effects)."""
     cmd = [
         UV, "run", "--no-sync", "pentestgpt-agent",
         "--goal", req.goal,
         "--target", req.target,
-        "--backend", "claude",
+        "--backend", req.backend or "claude",
         "--run-id", run_id,
         "--executor-max-turns", str(req.executor_max_turns),
         "--max-decisions", str(req.max_decisions),
@@ -354,10 +596,36 @@ def launch(req: LaunchReq) -> dict[str, Any]:
         cmd += ["--model", req.model]
     if req.effort:
         cmd += ["--effort", req.effort]
+    return cmd
+
+
+def _build_launch_env(req: LaunchReq) -> dict[str, str]:
+    """Pure: the process environment for a launch (control mode gating)."""
     env = dict(os.environ)
     if req.control in {"approval", "ask"}:
         env["PGPT_CONTROL"] = req.control
-    (RUNS_DIR).mkdir(parents=True, exist_ok=True)
+    return env
+
+
+@app.post("/api/launch")
+def launch(req: LaunchReq) -> dict[str, Any]:
+    if (req.backend or "claude") not in VALID_BACKEND:
+        raise HTTPException(400, f"backend must be one of {sorted(VALID_BACKEND)}")
+    run_id = "trial-" + uuid.uuid4().hex[:12]
+    cmd = _build_launch_cmd(req, run_id)
+    env = _build_launch_env(req)
+    # Persist engagement meta so the UI and report can read it back.
+    _write_meta(run_id, {
+        "name": req.name,
+        "target": req.target,
+        "goal": req.goal,
+        "out_of_scope": req.out_of_scope,
+        "backend": req.backend,
+        "model": req.model,
+        "control": req.control,
+        "authorized": bool(req.authorized),
+        "created": time.time(),
+    })
     logf = open(RUNS_DIR / f"{run_id}.stdout.log", "w")
     proc = subprocess.Popen(
         cmd, cwd=str(AGENT_DIR), stdout=logf, stderr=subprocess.STDOUT,
@@ -443,6 +711,80 @@ def control_decide(run_id: str, item_id: str, dec: Decision) -> dict[str, Any]:
     return {"ok": True, "item_id": item_id}
 
 
+# ----------------------------- findings -----------------------------
+@app.get("/api/runs/{run_id}/findings")
+def list_findings(run_id: str) -> dict[str, Any]:
+    if not (RUNS_DIR / run_id).exists():
+        raise HTTPException(404, "run not found")
+    items = sorted(_read_findings(run_id), key=lambda f: _sev_rank(f.get("severity", "")))
+    return {"findings": items}
+
+
+@app.post("/api/runs/{run_id}/findings")
+def add_finding(run_id: str, f: NewFinding) -> dict[str, Any]:
+    if not (RUNS_DIR / run_id).exists():
+        raise HTTPException(404, "run not found")
+    _validate_finding_fields(f.severity, f.status)
+    items = _read_findings(run_id)
+    item = f.model_dump()
+    item["id"] = "finding-" + uuid.uuid4().hex[:10]
+    item["ts"] = time.time()
+    items.append(item)
+    _write_findings(run_id, items)
+    return item
+
+
+@app.patch("/api/runs/{run_id}/findings/{fid}")
+def patch_finding(run_id: str, fid: str, patch: FindingPatch) -> dict[str, Any]:
+    if not (RUNS_DIR / run_id).exists():
+        raise HTTPException(404, "run not found")
+    _validate_finding_fields(patch.severity, patch.status)
+    items = _read_findings(run_id)
+    for item in items:
+        if item.get("id") == fid:
+            for k, v in patch.model_dump(exclude_unset=True).items():
+                if v is not None:
+                    item[k] = v
+            _write_findings(run_id, items)
+            return item
+    raise HTTPException(404, "finding not found")
+
+
+@app.get("/api/runs/{run_id}/report")
+def report(run_id: str) -> PlainTextResponse:
+    if not (RUNS_DIR / run_id).exists():
+        raise HTTPException(404, "run not found")
+    md = _build_report(run_id)
+    return PlainTextResponse(
+        md,
+        media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{run_id}-report.md"'},
+    )
+
+
+# ----------------------------- settings -----------------------------
+@app.get("/api/settings")
+def get_settings() -> dict[str, Any]:
+    return _settings_payload()
+
+
+@app.put("/api/settings")
+def put_settings(upd: SettingsUpdate) -> dict[str, Any]:
+    updates: dict[str, str] = {}
+    if upd.reasoning_model is not None:
+        updates[REASONING_MODEL_ENV] = upd.reasoning_model
+    if upd.parsing_model is not None:
+        updates[PARSING_MODEL_ENV] = upd.parsing_model
+    for pid, secret in (upd.providers or {}).items():
+        var = PROVIDER_ENV.get(pid)
+        # empty value leaves the stored key untouched (never clobber a secret)
+        if var and secret.strip():
+            updates[var] = secret.strip()
+    if updates:
+        _write_env_merge(updates)
+    return _settings_payload()
+
+
 # ----------------------------- chat mode -----------------------------
 @app.post("/api/chat")
 async def chat(req: ChatReq) -> StreamingResponse:
@@ -495,3 +837,5 @@ async def chat(req: ChatReq) -> StreamingResponse:
         await proc.wait()
 
     return StreamingResponse(gen(), media_type="text/plain; charset=utf-8")
+
+
