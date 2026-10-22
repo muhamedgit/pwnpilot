@@ -101,3 +101,20 @@ def test_patch_finding_rejects_invalid_status(client, runs_dir):
     ).json()["id"]
     r = client.patch(f"/api/runs/{rid}/findings/{fid}", json={"status": "maybe"})
     assert r.status_code == 422
+
+
+# --- PP-10: delete a finding ---
+def test_delete_finding_removes_it(client, runs_dir):
+    rid = _mk_run(runs_dir, rid="trial-del")
+    fid = client.post(
+        f"/api/runs/{rid}/findings",
+        json={"title": "temp", "severity": "low", "status": "open", "tags": []},
+    ).json()["id"]
+    r = client.delete(f"/api/runs/{rid}/findings/{fid}")
+    assert r.status_code == 200, r.text
+    assert client.get(f"/api/runs/{rid}/findings").json()["findings"] == []
+
+
+def test_delete_unknown_finding_404(client, runs_dir):
+    rid = _mk_run(runs_dir, rid="trial-del2")
+    assert client.delete(f"/api/runs/{rid}/findings/nope").status_code == 404

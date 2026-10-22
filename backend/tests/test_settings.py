@@ -59,3 +59,27 @@ def test_auth_status_surfaced(client, env_file, monkeypatch):
     s = client.get("/api/settings").json()
     assert s["auth"]["claude"] is True
     assert s["auth"]["codex"] is False
+
+
+# --- PP-15: quote/escape-safe .env round-trip ---
+def test_env_read_strips_surrounding_quotes(client, env_file):
+    env_file.write_text('OPENAI_API_KEY="sk-with space"\n')
+    s = client.get("/api/settings").json()
+    # masked value derives from the UNQUOTED secret (last 4 chars = "pace")
+    assert s["providers"]["openai"]["masked"] == "••••pace"
+
+
+def test_env_write_quotes_values_with_spaces_and_hash(client, env_file):
+    env_file.write_text("")
+    client.put("/api/settings", json={"reasoning_model": "gpt 4o #exp"})
+    raw = env_file.read_text()
+    # stored quoted so the space/# survive a re-read
+    assert 'PGPT_REASONING_MODEL="gpt 4o #exp"' in raw
+    s = client.get("/api/settings").json()
+    assert s["reasoning_model"] == "gpt 4o #exp"
+
+
+def test_env_write_does_not_clobber_quoted_unrelated_line(client, env_file):
+    env_file.write_text('UNRELATED="keep me"\nOPENAI_API_KEY=old\n')
+    client.put("/api/settings", json={"providers": {"anthropic": "x"}})
+    assert 'UNRELATED="keep me"' in env_file.read_text()

@@ -48,9 +48,15 @@ CHAT_SYS = (
 )
 
 app = FastAPI(title="PwnPilot")
+# Browser reaches the dev UI via the Vite tunnel on 127.0.0.1:5173 only.
+# Extra origins can be added via PWNPILOT_CORS_ORIGINS (comma-separated).
+_CORS_ORIGINS = [
+    "http://127.0.0.1:5173",
+    "http://localhost:5173",
+] + [o.strip() for o in os.environ.get("PWNPILOT_CORS_ORIGINS", "").split(",") if o.strip()]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # dev only; tighten later
+    allow_origins=_CORS_ORIGINS,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -386,6 +392,25 @@ PARSING_MODEL_ENV = "PGPT_PARSING_MODEL"
 
 
 # ----------------------------- settings store -----------------------------
+def _env_unquote(v: str) -> str:
+    """Strip one layer of surrounding quotes, unescaping inside double quotes."""
+    v = v.strip()
+    if len(v) >= 2 and v[0] == v[-1] and v[0] in ("'", '"'):
+        inner = v[1:-1]
+        if v[0] == '"':
+            inner = inner.replace('\\"', '"').replace("\\\\", "\\")
+        return inner
+    return v
+
+
+def _env_quote(v: str) -> str:
+    """Quote a value for .env when it contains spaces, #, quotes, or edge space."""
+    needs = v == "" or v != v.strip() or any(c in v for c in ' \t#"\'')
+    if not needs:
+        return v
+    return '"' + v.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
 def _read_env_file() -> dict[str, str]:
     out: dict[str, str] = {}
     if not ENV_FILE.exists():
@@ -395,7 +420,7 @@ def _read_env_file() -> dict[str, str]:
         if not s or s.startswith("#") or "=" not in s:
             continue
         k, _, v = s.partition("=")
-        out[k.strip()] = v.strip()
+        out[k.strip()] = _env_unquote(v)
     return out
 
 
@@ -413,11 +438,11 @@ def _write_env_merge(updates: dict[str, str]) -> None:
         if s and not s.startswith("#") and "=" in s:
             k = s.partition("=")[0].strip()
             if k in remaining:
-                out.append(f"{k}={remaining.pop(k)}")
+                out.append(f"{k}={_env_quote(remaining.pop(k))}")
                 continue
         out.append(line)
     for k, v in remaining.items():
-        out.append(f"{k}={v}")
+        out.append(f"{k}={_env_quote(v)}")
     ENV_FILE.write_text("\n".join(out) + ("\n" if out else ""), encoding="utf-8")
 
 
@@ -748,6 +773,18 @@ def patch_finding(run_id: str, fid: str, patch: FindingPatch) -> dict[str, Any]:
             _write_findings(run_id, items)
             return item
     raise HTTPException(404, "finding not found")
+
+
+@app.delete("/api/runs/{run_id}/findings/{fid}")
+def delete_finding(run_id: str, fid: str) -> dict[str, Any]:
+    if not (RUNS_DIR / run_id).exists():
+        raise HTTPException(404, "run not found")
+    items = _read_findings(run_id)
+    kept = [it for it in items if it.get("id") != fid]
+    if len(kept) == len(items):
+        raise HTTPException(404, "finding not found")
+    _write_findings(run_id, kept)
+    return {"deleted": fid}
 
 
 @app.get("/api/runs/{run_id}/report")
