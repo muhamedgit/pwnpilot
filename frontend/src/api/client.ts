@@ -81,6 +81,11 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify(patch),
     }),
+  deleteFinding: (id: string, fid: string) =>
+    req<{ deleted: string }>(
+      `/runs/${encodeURIComponent(id)}/findings/${encodeURIComponent(fid)}`,
+      { method: 'DELETE' },
+    ),
   reportUrl: (id: string) => `${API_BASE}/runs/${encodeURIComponent(id)}/report`,
 
   // Settings (PP-07)

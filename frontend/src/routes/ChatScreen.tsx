@@ -1,7 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { api, ApiError, openRunStream, streamChat } from '../api/client'
-import type { ChatMsg, ControlItem, RunDetail, StreamMessage } from '../api/types'
+import type { ChatMsg, ControlItem, RunDetail, StreamMessage, Task } from '../api/types'
+import {
+  ArrowRightIcon,
+  ArrowUpIcon,
+  CheckIcon,
+  CheckSquareIcon,
+  FileIcon,
+  GlobeIcon,
+  PaperclipIcon,
+  PauseIcon,
+} from '../components/icons'
 import './screens.css'
 
 export function ChatScreen() {
@@ -14,8 +25,10 @@ export function ChatScreen() {
 function AgentRun({ id }: { id: string }) {
   const [detail, setDetail] = useState<RunDetail | null>(null)
   const [events, setEvents] = useState<StreamMessage[]>([])
+  const [items, setItems] = useState<ControlItem[]>([])
   const [pending, setPending] = useState<ControlItem[]>([])
-  const [answer, setAnswer] = useState('')
+  const [findingsCount, setFindingsCount] = useState(0)
+  const [input, setInput] = useState('')
   const [err, setErr] = useState<string | null>(null)
   const transcriptRef = useRef<HTMLDivElement>(null)
 
@@ -24,13 +37,24 @@ function AgentRun({ id }: { id: string }) {
   }, [id])
 
   const loadControl = useCallback(() => {
-    api.controlList(id).then((c) => setPending(c.pending)).catch(() => {})
+    api
+      .controlList(id)
+      .then((c) => {
+        setItems(c.items)
+        setPending(c.pending)
+      })
+      .catch(() => {})
+  }, [id])
+
+  const loadFindings = useCallback(() => {
+    api.findings(id).then((f) => setFindingsCount(f.length)).catch(() => {})
   }, [id])
 
   useEffect(() => {
     setEvents([])
     loadDetail()
     loadControl()
+    loadFindings()
     const close = openRunStream(id, {
       onMessage: (ev) => setEvents((cur) => [...cur, ev]),
       onDone: () => loadDetail(),
@@ -39,18 +63,19 @@ function AgentRun({ id }: { id: string }) {
     const poll = setInterval(() => {
       loadControl()
       loadDetail()
+      loadFindings()
     }, 2500)
     return () => {
       close()
       clearInterval(poll)
     }
-  }, [id, loadDetail, loadControl])
+  }, [id, loadDetail, loadControl, loadFindings])
 
   useEffect(() => {
     const el = transcriptRef.current
     // scrollTo is absent in jsdom; guard so the effect is environment-safe
     el?.scrollTo?.({ top: el.scrollHeight })
-  }, [events])
+  }, [events, pending])
 
   async function decide(item: ControlItem, action: 'approve' | 'deny' | 'answer', text?: string) {
     try {
@@ -59,7 +84,7 @@ function AgentRun({ id }: { id: string }) {
         answer: action === 'answer' ? text : undefined,
         note: action === 'deny' ? text || 'denied by operator' : undefined,
       })
-      setAnswer('')
+      setInput('')
       loadControl()
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : String(e))
@@ -77,140 +102,329 @@ function AgentRun({ id }: { id: string }) {
 
   const name = detail?.name || detail?.goal || id
   const running = detail?.status === 'running'
+  const pendingApproval = pending.find((p) => p.type === 'approval')
+  const pendingQuestion = pending.find((p) => p.type === 'question')
+  const answeredQuestions = items.filter(
+    (it) => it.type === 'question' && it.resolved && it.decision?.answer,
+  )
+  const turns = groupTurns(events)
+  const hasActivity = (detail?.tasks?.length ?? 0) > 0 || turns.length > 0 || pending.length > 0
+
+  function sendReply() {
+    const text = input.trim()
+    if (!text || !pendingQuestion) return
+    decide(pendingQuestion, 'answer', text)
+  }
 
   return (
     <div className="chat">
-      <div className="chat-top">
-        <h1>{name}</h1>
-        <span className="badge accent">AGENT MODE</span>
-        {detail?.model && <span className="badge">{detail.model}</span>}
-        <span className="badge">{detail?.status ?? '…'}</span>
-        <span className="spacer" />
-        <Link className="badge" to={`/runs/${id}/findings`}>
-          Findings →
-        </Link>
-      </div>
+      <header className="chat-top">
+        <div className="chat-top-info">
+          <div className="chat-top-title">
+            {name}
+            <span className="badge agent-mode">AGENT MODE</span>
+            <span className="badge">{detail?.status ?? '…'}</span>
+          </div>
+          <div className="chat-top-sub">
+            {detail?.target || 'target pending'} · authorized scope · session #{id.slice(0, 6)}
+          </div>
+        </div>
+        <div className="chat-top-actions">
+          <span className="model-chip">
+            <GlobeIcon size={14} /> {detail?.model ?? 'claude-sonnet'}
+          </span>
+          <Link to={`/runs/${id}/findings`} className="findings-btn">
+            <FileIcon size={15} />
+            Findings <span className="accent-count">{findingsCount}</span>
+          </Link>
+        </div>
+      </header>
 
       <div className="chat-body">
         <div className="transcript" ref={transcriptRef}>
           {err && <div className="error-banner">{err}</div>}
-          {events.length === 0 && <p className="muted">Waiting for agent activity…</p>}
-          {events.map((ev, i) => (
-            <EventView key={i} ev={ev} />
-          ))}
-        </div>
+          {!hasActivity && !err && <p className="muted">Waiting for agent activity…</p>}
 
-        <aside className="plan-pane">
-          <h2>Engagement plan</h2>
-          {!detail?.tasks?.length && <p className="muted">No tasks yet.</p>}
-          {detail?.tasks?.map((t) => {
-            const state =
-              t.status === 'done' || t.status === 'completed'
-                ? 'done'
-                : t.status === 'running' || t.status === 'in_progress'
-                  ? 'running'
-                  : 'pending'
-            return (
-              <div className="task" key={t.task_id}>
-                <span className={`task-state ${state}`}>{state}</span>
-                <span className="task-obj">{t.objective || t.task_id}</span>
+          {detail?.tasks?.length ? (
+            <div className="turn-assistant">
+              <span className="avatar-agent">&gt;_</span>
+              <div className="turn-content">
+                <TaskTreeCard tasks={detail.tasks} approvalPending={!!pendingApproval} />
               </div>
-            )
-          })}
-        </aside>
-      </div>
+            </div>
+          ) : null}
 
-      {pending.length > 0 && (
-        <div className="approvals">
-          {pending.map((item) => (
-            <div className="approval" key={item.id}>
-              {item.type === 'approval' ? (
-                <>
-                  <div className="q">
-                    Approve command{item.description ? ` — ${item.description}` : ''}:
-                  </div>
-                  <div className="term">
-                    <div className="term-cmd">{item.command}</div>
-                  </div>
-                  <div className="actions" style={{ marginTop: 8 }}>
-                    <button className="primary" onClick={() => decide(item, 'approve')}>
-                      Approve &amp; run
-                    </button>
-                    <button onClick={() => decide(item, 'deny')}>Deny</button>
-                  </div>
-                </>
-              ) : (
-                <>
-                  <div className="q">{item.question}</div>
-                  <textarea
-                    value={answer}
-                    onChange={(e) => setAnswer(e.target.value)}
-                    placeholder="Your answer to the agent…"
-                  />
-                  <div className="actions">
-                    <button className="primary" onClick={() => decide(item, 'answer', answer)}>
-                      Send answer
-                    </button>
-                  </div>
-                </>
-              )}
+          {turns.map((evts, i) => (
+            <div className="turn-assistant" key={i}>
+              <span className="avatar-agent">&gt;_</span>
+              <div className="turn-content">{renderTurnEvents(evts)}</div>
             </div>
           ))}
-        </div>
-      )}
 
-      <div className="composer">
-        <span className="foot-note">
-          Authorized use only · {running ? 'run is live' : 'run is not active'}
-        </span>
-        <span className="spacer" />
-        <button onClick={pause} disabled={!running}>
-          Pause run
-        </button>
+          {answeredQuestions.map((it) => (
+            <AnsweredQuestion key={it.id} item={it} />
+          ))}
+
+          {(pendingApproval || pendingQuestion) && (
+            <div className="turn-assistant">
+              <span className="avatar-agent">&gt;_</span>
+              <div className="turn-content">
+                {pendingApproval && (
+                  <div className="approval-block">
+                    <div className="approval-label">
+                      Approve command
+                      {pendingApproval.description ? ` — ${pendingApproval.description}` : ''}:
+                    </div>
+                    <TermCard command={pendingApproval.command ?? ''} />
+                    <div className="approval-actions">
+                      <button className="btn-primary-sm" onClick={() => decide(pendingApproval, 'approve')}>
+                        <ArrowRightIcon size={15} /> Approve &amp; run
+                      </button>
+                      <button className="btn-ghost-sm" onClick={() => decide(pendingApproval, 'deny')}>
+                        Deny
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {pendingQuestion && (
+                  <div className="approval-block">
+                    <div className="approval-label">{pendingQuestion.question}</div>
+                    <p className="foot-note">Answer below in the composer, then press Send.</p>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="composer-wrap">
+        <div className="composer-box">
+          <button aria-label="Attach file" className="composer-icon-btn" type="button" disabled>
+            <PaperclipIcon size={18} />
+          </button>
+          <label className="composer-label">
+            <span className="sr-only">Message the agent</span>
+            <AutoTextarea
+              placeholder={
+                pendingQuestion
+                  ? 'Answer the agent’s question…'
+                  : 'The agent is in control; answers appear here when it asks.'
+              }
+              value={input}
+              onChange={setInput}
+              onEnter={sendReply}
+            />
+          </label>
+          <div className="composer-right">
+            <button
+              aria-label="Pause run"
+              className="composer-pause-btn"
+              type="button"
+              onClick={pause}
+              disabled={!running}
+            >
+              <PauseIcon size={16} />
+            </button>
+            <button
+              aria-label="Send"
+              className="composer-send-btn"
+              type="button"
+              onClick={sendReply}
+              disabled={!input.trim() || !pendingQuestion}
+            >
+              <ArrowUpIcon size={18} />
+            </button>
+          </div>
+        </div>
+        <p className="composer-footer">Only operate against systems you are authorized to test.</p>
       </div>
     </div>
   )
 }
 
-function EventView({ ev }: { ev: StreamMessage }) {
-  switch (ev.kind) {
-    case 'think':
-      return <div className="msg think">{ev.text}</div>
-    case 'command':
-      return (
-        <div className="term">
-          <div className="term-cmd">$ {ev.command}</div>
-        </div>
-      )
-    case 'result':
-      return (
-        <div className="term">
-          <div className={`term-out${ev.is_error ? ' err' : ''}`}>{ev.output}</div>
-        </div>
-      )
-    case 'plan':
-      return (
-        <div className="plan-card">
-          <strong>Plan:</strong> {ev.summary}
-          {ev.new_tasks?.length ? (
-            <ul>
-              {ev.new_tasks.map((t, i) => (
-                <li key={i}>{t}</li>
-              ))}
-            </ul>
-          ) : null}
-        </div>
-      )
-    case 'turn_end':
-      return (
-        <div className="turn-end">
-          turn complete{ev.cost_usd != null ? ` · $${ev.cost_usd.toFixed(4)}` : ''}
-          {ev.error ? ` · ${ev.error}` : ''}
-        </div>
-      )
-    default:
-      return null
+// Group a flat event stream into turns, split on `turn_end`.
+function groupTurns(events: StreamMessage[]): StreamMessage[][] {
+  const turns: StreamMessage[][] = []
+  let cur: StreamMessage[] = []
+  for (const ev of events) {
+    cur.push(ev)
+    if (ev.kind === 'turn_end') {
+      turns.push(cur)
+      cur = []
+    }
   }
+  if (cur.length) turns.push(cur)
+  return turns
+}
+
+// Render one turn's events, pairing each command with its following result
+// into a single terminal card.
+function renderTurnEvents(events: StreamMessage[]) {
+  const out: ReactNode[] = []
+  for (let i = 0; i < events.length; i++) {
+    const ev = events[i]
+    switch (ev.kind) {
+      case 'think':
+        if (ev.text?.trim()) out.push(<p className="agent-text" key={i}>{ev.text}</p>)
+        break
+      case 'command': {
+        const next = events[i + 1]
+        if (next && next.kind === 'result') {
+          out.push(
+            <TermCard key={i} command={ev.command} output={next.output} isError={next.is_error} />,
+          )
+          i++ // consume the paired result
+        } else {
+          out.push(<TermCard key={i} command={ev.command} />)
+        }
+        break
+      }
+      case 'result':
+        out.push(<TermCard key={i} output={ev.output} isError={ev.is_error} />)
+        break
+      case 'plan':
+        if (ev.summary) out.push(<p className="agent-text" key={i}>{ev.summary}</p>)
+        break
+      case 'turn_end':
+        out.push(
+          <div className="turn-meta" key={i}>
+            turn complete{ev.cost_usd != null ? ` · $${ev.cost_usd.toFixed(4)}` : ''}
+            {ev.error ? ` · ${ev.error}` : ''}
+          </div>,
+        )
+        break
+      default:
+        break
+    }
+  }
+  return out
+}
+
+function AnsweredQuestion({ item }: { item: ControlItem }) {
+  return (
+    <>
+      <div className="turn-assistant">
+        <span className="avatar-agent">&gt;_</span>
+        <div className="turn-content">
+          <p className="agent-text">{item.question}</p>
+        </div>
+      </div>
+      <div className="turn-user">
+        <div className="bubble-user">{item.decision?.answer}</div>
+        <span className="avatar-user">O</span>
+      </div>
+    </>
+  )
+}
+
+interface TermCardProps {
+  command?: string
+  output?: string
+  isError?: boolean
+}
+
+function TermCard({ command, output, isError }: TermCardProps) {
+  const exit = output != null ? (isError ? 1 : 0) : null
+  return (
+    <div className="term-card">
+      <div className="term-bar">
+        <span className="term-dots">
+          <span className="dot-red" />
+          <span className="dot-yellow" />
+          <span className="dot-green" />
+        </span>
+        <span className="term-label">tool · terminal</span>
+        {exit != null && <span className={`term-exit${isError ? ' err' : ''}`}>exit {exit}</span>}
+      </div>
+      <pre className={`term-body${isError ? ' err' : ''}`}>
+        {command != null && (
+          <>
+            <span className="term-prompt">$</span> {command}
+            {output != null ? '\n' : ''}
+          </>
+        )}
+        {output}
+      </pre>
+    </div>
+  )
+}
+
+function taskState(t: Task, approvalPending: boolean): 'done' | 'running' | 'approval' | 'pending' {
+  if (t.status === 'done' || t.status === 'completed') return 'done'
+  if (t.status === 'running' || t.status === 'in_progress') return approvalPending ? 'approval' : 'running'
+  return 'pending'
+}
+
+function TaskTreeCard({ tasks, approvalPending }: { tasks: Task[]; approvalPending: boolean }) {
+  const done = tasks.filter((t) => t.status === 'done' || t.status === 'completed').length
+  // Only the first in-progress task carries the "needs approval" treatment.
+  const approvalTaskId = tasks.find(
+    (t) => t.status === 'running' || t.status === 'in_progress',
+  )?.task_id
+  return (
+    <div className="plan-card">
+      <div className="plan-card-head">
+        <CheckSquareIcon size={16} />
+        Engagement plan
+        <span className="plan-progress">
+          {done} / {tasks.length} steps
+        </span>
+      </div>
+      <div className="plan-card-body">
+        {tasks.map((t) => {
+          const state = taskState(t, approvalPending && t.task_id === approvalTaskId)
+          return (
+            <div className={`task-row ${state === 'approval' ? 'running' : state}`} key={t.task_id}>
+              <span className={`task-ring ${state}`}>{state === 'done' && <CheckIcon size={11} />}</span>
+              <span className="task-text">
+                {t.objective || t.task_id}
+                {state === 'running' && <span className="task-note running">running…</span>}
+                {state === 'approval' && <span className="task-note approval">· needs approval</span>}
+              </span>
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+// Auto-resizing textarea used by the composer.
+function AutoTextarea({
+  value,
+  onChange,
+  onEnter,
+  placeholder,
+}: {
+  value: string
+  onChange: (v: string) => void
+  onEnter: () => void
+  placeholder?: string
+}) {
+  const ref = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = Math.min(el.scrollHeight, 120) + 'px'
+  }, [value])
+  return (
+    <textarea
+      ref={ref}
+      className="composer-textarea"
+      rows={1}
+      placeholder={placeholder}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' && !e.shiftKey) {
+          e.preventDefault()
+          onEnter()
+        }
+      }}
+    />
+  )
 }
 
 // ----------------------------- legacy chat -----------------------------
@@ -266,38 +480,62 @@ function LegacyChat() {
 
   return (
     <div className="chat">
-      <div className="chat-top">
-        <h1>Legacy chat</h1>
-        <span className="badge">conversational</span>
-      </div>
-      <div className="chat-body" style={{ gridTemplateColumns: '1fr' }}>
+      <header className="chat-top">
+        <div className="chat-top-info">
+          <div className="chat-top-title">
+            Legacy chat
+            <span className="badge">conversational</span>
+          </div>
+          <div className="chat-top-sub">direct model chat · authorized use only</div>
+        </div>
+      </header>
+      <div className="chat-body">
         <div className="transcript">
           {err && <div className="error-banner">{err}</div>}
           {messages.length === 0 && (
             <p className="muted">Ask anything about your authorized engagement.</p>
           )}
-          {messages.map((m, i) => (
-            <div key={i} className="msg think">
-              <strong>{m.role === 'user' ? 'You' : 'PwnPilot'}:</strong> {m.content}
-            </div>
-          ))}
+          {messages.map((m, i) =>
+            m.role === 'user' ? (
+              <div className="turn-user" key={i}>
+                <div className="bubble-user">{m.content}</div>
+                <span className="avatar-user">O</span>
+              </div>
+            ) : (
+              <div className="turn-assistant" key={i}>
+                <span className="avatar-agent">&gt;_</span>
+                <div className="turn-content">
+                  <p className="agent-text">{m.content}</p>
+                </div>
+              </div>
+            ),
+          )}
         </div>
       </div>
-      <div className="composer">
-        <textarea
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey) {
-              e.preventDefault()
-              send()
-            }
-          }}
-          placeholder="Message PwnPilot…"
-        />
-        <button className="primary" onClick={send} disabled={busy}>
-          {busy ? '…' : 'Send'}
-        </button>
+      <div className="composer-wrap">
+        <div className="composer-box">
+          <label className="composer-label">
+            <span className="sr-only">Message PwnPilot</span>
+            <AutoTextarea
+              placeholder="Message PwnPilot…"
+              value={input}
+              onChange={setInput}
+              onEnter={send}
+            />
+          </label>
+          <div className="composer-right">
+            <button
+              aria-label="Send"
+              className="composer-send-btn"
+              type="button"
+              onClick={send}
+              disabled={busy || !input.trim()}
+            >
+              <ArrowUpIcon size={18} />
+            </button>
+          </div>
+        </div>
+        <p className="composer-footer">Only operate against systems you are authorized to test.</p>
       </div>
     </div>
   )

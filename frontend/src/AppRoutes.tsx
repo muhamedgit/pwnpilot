@@ -8,9 +8,10 @@ import { SettingsScreen } from './routes/SettingsScreen'
 export function AppRoutes() {
   return (
     <Routes>
+      {/* New engagement is a standalone page without the sidebar shell. */}
+      <Route path="/new" element={<NewEngagement />} />
       <Route element={<Layout />}>
         <Route path="/" element={<ChatScreen />} />
-        <Route path="/new" element={<NewEngagement />} />
         <Route path="/runs/:id" element={<ChatScreen />} />
         <Route path="/runs/:id/findings" element={<FindingsScreen />} />
         <Route path="/settings" element={<SettingsScreen />} />

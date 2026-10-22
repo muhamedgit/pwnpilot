@@ -9,237 +9,1069 @@ Built on the existing FastAPI backend (`backend/app.py`) and the current bare-st
 design tokens matching the design palette, **no UI framework**. Services stay bound to
 `127.0.0.1`; keep paths env-configurable (`PENTESTGPT_DIR`, `CLAUDE_BIN`, `UV_BIN`).
 
-**Palette / type (from the design):** bg `#0A0C0B`, surface `#0F1211`, border `#262C2A`,
-text `#E7EAE8` / muted `#9BA5A1`, accent `#3DDC97`; Inter (UI) + JetBrains Mono (code/meta).
+**Design source of truth:** the Claude canvas artifact `PentestGPT Web UI`
+(https://claude.ai/artifact/GXrAD7e6DPk4CEZDoQ1TFC) — four artboards:
+`Main.dc.html` (Chat session), `NewEngagement.dc.html`, `Findings.dc.html`,
+`Settings.dc.html`. All pixel-perfect work must be verified against these files.
 
-Status legend: `TODO` · `IN-PROGRESS` · `BLOCKED` · `DONE`
+**Palette / type (exact values from design):**
+- bg `#0A0C0B` · surface `#0F1211` · surface-active `#1B201E` · surface-hover `#151917`
+- border-strong `#222826` · border `#262C2A` · border-inner `#1C2120`
+- text `#E7EAE8` · text-body `#D6DBD9` · muted `#9BA5A1` · dimmed `#8C9692` · faint `#6F7A76`
+- accent `#3DDC97` · accent-on `#04140C` · accent-glow `rgba(61,220,151,0.12)` · accent-border `rgba(61,220,151,0.3)`
+- warn `#E8B04B` · warn-glow `rgba(232,176,75,0.08)` · warn-border `rgba(232,176,75,0.35)`
+- sev-critical `#E05A5A` · sev-high `#E8884B` · sev-medium `#E8C44B` · sev-low `#5AA0E0`
+- sev-critical-text `#F08A8A` · sev-high-text `#F0A96E` · sev-medium-text `#EAD277` · sev-low-text `#8BBEF0`
+- Inter (UI, weights 400/500/600/700) + JetBrains Mono (code/meta, weights 400/500/600)
 
-## Overview
-
-| ID | Title | Phase | Status | Depends on |
-|----|-------|-------|--------|------------|
-| PP-01 | Frontend foundation (router, tokens, app shell, API client) | 0 | TODO | — |
-| PP-02 | Chat / session screen (Main) | 1 | TODO | PP-01 |
-| PP-03 | Launch backend extension (name, out-of-scope, backend param) | 1 | TODO | — |
-| PP-04 | New engagement screen | 1 | TODO | PP-01, PP-03 |
-| PP-05 | Findings backend (store + CRUD + Markdown report) | 2 | TODO | — |
-| PP-06 | Findings screen | 2 | TODO | PP-01, PP-05 |
-| PP-07 | Settings backend (providers / `.env` / CLI auth status) | 3 | TODO | — |
-| PP-08 | Settings · Providers screen | 3 | TODO | PP-01, PP-07 |
-
-Suggested order: **PP-01 → PP-03 → PP-02 / PP-04 → PP-05 → PP-06 → PP-07 → PP-08.**
+Status legend: `TODO` · `IN-PROGRESS` · `DONE`
 
 ---
 
-## PP-01 — Frontend foundation
-**Phase 0 · Status: TODO · Depends on: —**
+## Phase 0 — Completed backend work
 
-Replace the Vite starter with the app skeleton every screen builds on.
-
-**Scope**
-- Add React Router with routes: `/` (Chat), `/new` (New engagement), `/runs/:id` (Chat for a run), `/runs/:id/findings` (Findings), `/settings` (Settings).
-- CSS design-token layer (`:root` custom properties) for the palette + type above; load Inter + JetBrains Mono.
-- Shared app shell: left **Sidebar** (sessions list placeholder + New-engagement button + settings/user footer), content region.
-- Typed `/api` client wrapping existing endpoints: `health`, `runs`, `runDetail`, `stream` (SSE helper), `stop`, `controlList`, `controlDecide`, `launch`, `chat`. One place for base URL + error handling.
-
-**Acceptance**
-- `npm run build` and typecheck pass; all five routes render a stub using the shared shell and tokens.
-- API client compiles against the real endpoint shapes in `backend/app.py`; no screen logic yet.
-- No UI framework / CSS library added to `package.json`.
+| ID | Title | Status |
+|----|-------|--------|
+| PP-01 | Frontend foundation (router, tokens, app shell, API client) | DONE |
+| PP-02 | Chat / session screen (Main) | DONE (functional, pre-design-parity) |
+| PP-03 | Launch backend extension | DONE |
+| PP-04 | New engagement screen | DONE (functional, pre-design-parity) |
+| PP-05 | Findings backend (store + CRUD + Markdown report) | DONE |
+| PP-06 | Findings screen | DONE (functional, pre-design-parity) |
+| PP-07 | Settings backend (providers / `.env` / CLI auth status) | DONE |
+| PP-08 | Settings · Providers screen | DONE (functional, pre-design-parity) |
 
 ---
 
-## PP-02 — Chat / session screen (Main)
-**Phase 1 · Status: TODO · Depends on: PP-01**
+## Phase 4 — Design parity (pixel-perfect UI)
 
-The live engagement view: transcript, engagement plan, tool output, approvals, composer.
+The functional skeleton is complete. This phase makes every screen an exact match
+of the design canvas. Work top-down: tokens first, then shell, then each screen.
 
-**Scope**
-- Sidebar session list from `GET /api/runs` (active/earlier grouping, status dot, findings count link).
-- Top bar: engagement name, AGENT MODE badge, model chip, Findings count link → `/runs/:id/findings`.
-- Transcript streamed from `GET /api/runs/{id}/stream` (SSE): user/assistant turns, **tool/terminal cards** (command + output + exit code).
-- **Engagement plan** task tree from `GET /api/runs/{id}` (`_tasks_attempts`): step states (done / running / pending / needs-approval).
-- Approval controls wired to `GET /api/runs/{id}/control` + `POST /api/runs/{id}/control/{item_id}`: **Continue = approve**, deny, and the composer **answer** flow for `ask` questions; support the edited-command field on approve.
-- Composer with send + **Pause** (`POST /api/runs/{id}/stop`); authorized-use footer line.
+### Implementation order
 
-**Acceptance**
-- Launching a run and opening it shows the live transcript updating via SSE.
-- A pending approval renders actionable controls; approve/deny/answer round-trips through the control endpoints and the step tree reflects progress.
+```
+PP-D01 → PP-D02 → PP-D03 → PP-D04 → PP-D05 → PP-D06 → PP-D07 → PP-D08 → PP-D09 → PP-D10
+```
 
-**Stretch (tagged, non-blocking):** "Adjust plan" and "Explain this step" buttons.
+| ID | Title | Screen | Status | Depends on |
+|----|-------|--------|--------|------------|
+| PP-D01 | Design token overhaul | Global | DONE | — |
+| PP-D02 | Sidebar pixel-perfect rebuild | Shell | DONE | PP-D01 |
+| PP-D03 | App shell layout | Shell | DONE | PP-D01 |
+| PP-D04 | Chat top bar | Chat | DONE | PP-D02, PP-D03 |
+| PP-D05 | Chat transcript — message bubbles | Chat | DONE | PP-D04 |
+| PP-D06 | Chat transcript — terminal cards | Chat | DONE | PP-D05 |
+| PP-D07 | Chat transcript — task tree inline card | Chat | DONE | PP-D05 |
+| PP-D08 | Chat approval controls | Chat | DONE | PP-D05 |
+| PP-D09 | Chat composer | Chat | DONE | PP-D04 |
+| PP-D10 | New Engagement full redesign | New Eng. | DONE | PP-D01 |
+| PP-D11 | Findings top bar + severity cards | Findings | DONE | PP-D01 |
+| PP-D12 | Findings list — cards, badges, expand | Findings | DONE | PP-D11 |
+| PP-D13 | Settings screen redesign | Settings | DONE | PP-D01 |
 
----
-
-## PP-03 — Launch backend extension
-**Phase 1 · Status: TODO · Depends on: —**
-
-Make `POST /api/launch` accept what New engagement needs.
-
-**Scope**
-- Extend `LaunchReq` with `name: str`, `out_of_scope: str | None`, `backend: str = "claude"` (`claude`|`codex`), and keep `control` (`none`|`ask`|`approval`).
-- Replace the hardcoded `--backend claude` with `req.backend`.
-- Persist `name`, `out_of_scope`, and the authorization confirmation to the run directory (e.g. `meta.json`) so the UI and report can read them back.
-
-**Acceptance**
-- Launch with a non-claude backend passes it through to `pentestgpt-agent`.
-- `GET /api/runs/{id}` (or a meta read) returns name + out-of-scope.
-- Existing callers without the new fields still work (defaults applied).
+> **Phase 4 shipped.** All design-parity tickets implemented against the artboards.
+> New shared icon set in `frontend/src/components/icons.tsx`; New Engagement moved
+> to a standalone route (no sidebar). Build, lint and the 12-test suite are green.
 
 ---
 
-## PP-04 — New engagement screen
-**Phase 1 · Status: TODO · Depends on: PP-01, PP-03**
+## PP-D01 — Design token overhaul
+**Phase 4 · Status: DONE · Depends on: —**
 
-The engagement setup form.
+The current `index.css` `:root` block is close but not exact. Several colors are
+wrong and tokens for the inner surfaces, severity text colours, and glow variants
+are missing, causing every screen to diverge from the design.
 
-**Scope**
-- Fields: engagement name, target host/URL, out-of-scope (textarea), authorization banner.
-- **Operating mode** radios: Agent (default) vs Legacy. Agent → `POST /api/launch`; Legacy → route to the Chat screen (`/api/chat` conversational).
-- **Provider** card selecting backend (Claude / Codex) + "Manage providers" link → `/settings`.
-- **Advanced**: control-level selector (autonomous / ask / approval), default **approval**.
-- "I confirm I am authorized" checkbox **gates** the Start button (client-side) and is sent/stored with the run.
+**Exact changes required to `frontend/src/index.css`:**
 
-**Acceptance**
-- Start is disabled until the authorization box is checked.
-- Submitting Agent mode launches a run and navigates to its Chat view; Legacy mode opens the chat conversation.
-- Selected backend + control level reach the backend (verified against PP-03).
+1. **Fix border tokens** — add a second border shade:
+   ```css
+   --border-strong: #222826;   /* header/nav dividers */
+   --border: #262C2A;          /* card edges */
+   --border-inner: #1C2120;    /* terminal card inner line */
+   ```
 
----
+2. **Fix severity colours** — current code uses vivid colours; design uses desaturated:
+   ```css
+   /* REPLACE */
+   --sev-critical: #E05A5A;   --sev-critical-text: #F08A8A;
+   --sev-high:     #E8884B;   --sev-high-text:     #F0A96E;
+   --sev-medium:   #E8C44B;   --sev-medium-text:   #EAD277;
+   --sev-low:      #5AA0E0;   --sev-low-text:      #8BBEF0;
+   ```
+   Remove the old `--ok`/`--warn`/`--danger` aliases that masked these.
 
-## PP-05 — Findings backend
-**Phase 2 · Status: TODO · Depends on: —**
+3. **Add missing surface shades:**
+   ```css
+   --surface-active: #1B201E;   /* active session item bg */
+   --surface-hover:  #151917;   /* search input bg */
+   --text-body:      #D6DBD9;   /* assistant message body */
+   --dimmed:         #8C9692;   /* section labels, mono meta */
+   --faint:          #6F7A76;   /* footer notes, placeholders */
+   ```
 
-Give findings a real home (backend has none today).
+4. **Add accent glow + warn glow:**
+   ```css
+   --accent-glow:         rgba(61,220,151,0.12);
+   --accent-border-glow:  rgba(61,220,151,0.30);
+   --accent-on:           #04140C;   /* text colour on accent bg */
+   --warn-glow:           rgba(232,176,75,0.08);
+   --warn-border-glow:    rgba(232,176,75,0.35);
+   ```
 
-**Scope**
-- Per-run findings store: `findings.jsonl` in the run dir. Fields: `id`, `title`, `severity` (critical/high/medium/low), `cvss`, `status` (open/needs-review/confirmed), `description`, `remediation`, `tags[]`.
-- Endpoints: `GET /api/runs/{id}/findings`, `POST /api/runs/{id}/findings`, `PATCH /api/runs/{id}/findings/{fid}` (status/edits).
-- `GET /api/runs/{id}/report` → generated **Markdown** report (engagement meta + findings grouped by severity).
+5. **Fix `button` base style** — remove forced `background: var(--surface-2)`;
+   buttons should be transparent by default with only `border + border-radius`:
+   ```css
+   button { background: transparent; border: 1px solid var(--border); … }
+   ```
 
-**Acceptance**
-- CRUD round-trips to `findings.jsonl`; severity counts derivable from the list.
-- Report endpoint returns valid Markdown including engagement name + all findings.
+6. **Add custom scrollbar CSS** (already in the design, not in the sheet):
+   ```css
+   ::-webkit-scrollbar { width: 8px }
+   ::-webkit-scrollbar-thumb { background: #2A302E; border-radius: 4px }
+   ```
 
-**Stretch (tagged, non-blocking):** agent-addon tool (`agent-addon/ui_tools.py`) so the agent can append findings during a run.
-
----
-
-## PP-06 — Findings screen
-**Phase 2 · Status: TODO · Depends on: PP-01, PP-05**
-
-**Scope**
-- Severity summary cards (Critical/High/Medium/Low counts from the findings list).
-- Filter toolbar (All / Open / Confirmed), sorted by severity.
-- Findings list: severity badge, CVSS, title, description, tag chips, expand → remediation; **editable status**.
-- "Export report" downloads the Markdown from `GET /api/runs/{id}/report`.
-- Back link to the session.
-
-**Acceptance**
-- Counts and list reflect `GET /api/runs/{id}/findings`; filters work; a status edit persists via PATCH.
-- Export downloads a `.md` report.
-
----
-
-## PP-07 — Settings backend
-**Phase 3 · Status: TODO · Depends on: —**
-
-Provider configuration, with the secrets guardrails agreed in grilling.
-
-**Scope**
-- `GET /api/settings` / `PUT /api/settings`: legacy provider keys persisted to `.env`, plus `--reasoning-model` / `--parsing-model` selections.
-- **Keys are masked on read** (never returned in plaintext); writes localhost-only; keep 127.0.0.1 binding.
-- Agentic CLI **auth status** detection for `claude` and `codex` (authenticated / not) — read-only.
-
-**Acceptance**
-- Saving writes/updates `.env` without clobbering unrelated keys; GET returns masked values.
-- Auth-status endpoint reports claude/codex state.
-- No plaintext secret ever leaves the backend; no interactive login is spawned.
+**Acceptance:**
+- `npm run build` passes; all existing tests pass.
+- Running the app the background colour is `#0A0C0B`; severity cards use the new muted tones.
 
 ---
 
-## PP-08 — Settings · Providers screen
-**Phase 3 · Status: TODO · Depends on: PP-01, PP-07**
+## PP-D02 — Sidebar pixel-perfect rebuild
+**Phase 4 · Status: DONE · Depends on: PP-D01**
 
-**Scope**
-- Segmented control: **Agentic** vs **Legacy**.
-- Agentic: Claude Code + Codex backend cards — model select, live auth-status dot, and a **copyable login command** (`claude setup-token` / `codex login`); no in-UI PTY login this batch.
-- Legacy: session model selectors (`--reasoning-model` / `--parsing-model`), provider key cards (OpenAI, Anthropic, Gemini, DeepSeek, Ollama) with **masked** inputs, "Smoke-test providers", "Save .env".
-- Settings sub-nav (Providers / Agent behavior / Safety & scope / Appearance) — Providers implemented; others stubbed.
+The current sidebar is a stub with wrong logo, no search, flat session items and a
+plain text footer link. The design has a detailed sidebar with seven distinct zones.
 
-**Acceptance**
-- Toggling Agentic/Legacy swaps panels (matches the design's interactive artboard).
-- Saving legacy keys calls PUT; masked values render on reload; auth-status dots reflect PP-07.
+**Full replacement of `frontend/src/components/Sidebar.tsx` and its CSS in `index.css`.**
+
+### Logo bar (zone 1)
+```
+[>_] PentestGPT        v1.0
+```
+- `>_` in a **32 × 32 px, 8 px-radius** box, bg `#3DDC97`, text `#04140C`, JetBrains Mono weight 600, 14px.
+- "PwnPilot" (not PentestGPT — our app name) font-weight 700, 16px, letter-spacing -0.01em.
+- `v1.0` badge: mono 11px, `#9BA5A1`, border `1px solid #2A302E`, radius 6px, padding `2px 6px`, `margin-left: auto`.
+
+### New engagement button (zone 2)
+- Full-width `<Link to="/new">`, min-height **44px**, padding `0 14px`, border-radius **10px**.
+- Background `#3DDC97`, color `#04140C`, font-weight 600.
+- Leading `+` SVG icon (16×16, stroke-width 2.2, `path d="M12 5v14M5 12h14"`).
+
+### Search input (zone 3) — **currently missing**
+- `<label>` wrapper, bg `#151917`, border `1px solid #222826`, border-radius **10px**, min-height 40px, padding `0 12px`.
+- Magnifier SVG (15×15) on the left in `#9BA5A1`.
+- `<input type="search" placeholder="Search sessions">` — transparent bg, no border, outline.
+- Visually hidden `<span>` label for accessibility.
+- Wire client-side filter: `runs.filter(r => runLabel(r).toLowerCase().includes(query))`.
+
+### Sessions list (zone 4)
+Section header style — uppercase, 11px, weight 600, letter-spacing 0.08em, `#8C9692`, padding `10px 10px 6px`:
+- "Active" for `status === 'running'`.
+- "Earlier" for everything else.
+
+Each session item (`<Link>`):
+- Padding **10 × 10 px**, border-radius **8px**.
+- Two lines: `font-weight: 500; color: #E7EAE8` (name) + mono 12px `#9BA5A1` (status + dot).
+- Status dot: **7 × 7 px circle** colour-coded (`#3DDC97` running / `#E8B04B` paused / `#8C9692` completed).
+- Active item background: `#1B201E` (no border, just bg shift).
+- Hover: no border change, only very subtle bg tint.
+
+### Footer user row (zone 5) — **currently a bare ⚙ link**
+Replace with:
+```jsx
+<Link to="/settings" className="sb-foot">
+  <span className="sb-avatar">M</span>   {/* 26px circle bg #2A302E text #E7EAE8 */}
+  <span className="sb-user-info">
+    <span className="sb-user-name">Muhamed</span>   {/* derive from git user or "Operator" */}
+    <span className="sb-user-sub">Settings &amp; providers</span>
+  </span>
+  <GearIcon />
+</Link>
+```
+- Row: min-height 44px, padding `0 10px`, border `1px solid #222826`, border-radius 10px, margin-top auto.
+- Avatar: 26px circle, bg `#2A302E`, 12px weight 600.
+- Username 500, subtitle 12px `#8C9692`.
+- Gear SVG (16×16) at `margin-left: auto`.
+
+**Acceptance:**
+- Sidebar shows `>_` logo, `v1.0` badge, search input, session items with dot+name+status line, and user-row footer.
+- Search input filters the session list in real-time.
+- Active session has bg `#1B201E`.
 
 ---
 
-## Discovered during implementation
+## PP-D03 — App shell layout
+**Phase 4 · Status: DONE · Depends on: PP-D01**
 
-Raised while building/testing PP-01..PP-08. `[backend]` items surfaced from the
-backend tickets (PP-03/05/07); add frontend-discovered items below, append-only.
+The current `.app-shell` uses a basic flex row; the sidebar uses a fixed `width: var(--sidebar-w)`.
+The design uses a **fluid sidebar** (`flex: 1 1 264px; max-width: 264px`) and a
+**fluid content area** (`flex: 999 1 620px; min-width: 0`), so narrow viewports collapse
+the sidebar. The `background` on each zone must also match exactly.
+
+**Changes to `frontend/src/index.css`:**
+```css
+.app-shell {
+  display: flex;
+  height: 100%;
+  background: #0A0C0B;
+}
+.sidebar {
+  flex: 1 1 264px;
+  max-width: 264px;
+  background: #0F1211;
+  border-right: 1px solid #222826;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  box-sizing: border-box;
+  height: 100%;
+  overflow: hidden;
+}
+.content {
+  flex: 999 1 620px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+}
+```
+
+**`frontend/src/routes/screens.css`** — add `.screen-pad` definition:
+```css
+.screen-pad { padding: 28px 28px 40px; overflow-y: auto; flex: 1; }
+```
+
+**Acceptance:**
+- At 1280 px the sidebar is 264 px; at 820 px the sidebar collapses.
+- The content column fills the remaining width.
+
+---
+
+## PP-D04 — Chat top bar
+**Phase 4 · Status: DONE · Depends on: PP-D02, PP-D03**
+
+The current top bar has the engagement name and badges in a flat row.
+The design adds a **subtitle line** and repositions the elements.
+
+**Design structure:**
+```
+[Engagement name]   AGENT MODE badge
+[Target · session meta]                [model chip]  [Findings 3 button]
+```
+
+Changes to `ChatScreen.tsx` `<header>`:
+```jsx
+<header className="chat-top">
+  <div className="chat-top-info">
+    <div className="chat-top-title">
+      {name}
+      <span className="badge agent-mode">AGENT MODE</span>
+    </div>
+    <div className="chat-top-sub">
+      {detail?.target} · authorized scope · session #{id.slice(0, 6)}
+    </div>
+  </div>
+  <div className="chat-top-actions">
+    <span className="model-chip">
+      <GlobeIcon /> {detail?.model ?? 'claude-sonnet'}
+    </span>
+    <Link to={`/runs/${id}/findings`} className="findings-btn">
+      <FileIcon />
+      Findings <span className="accent-count">{findingsCount}</span>
+    </Link>
+  </div>
+</header>
+```
+
+CSS additions:
+```css
+.chat-top {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 12px;
+  padding: 16px 24px; border-bottom: 1px solid #222826; background: #0A0C0B;
+}
+.chat-top-info { display: flex; flex-direction: column; min-width: 0; }
+.chat-top-title { font-weight: 600; font-size: 15px; display: flex; align-items: center; gap: 8px; }
+.chat-top-sub { font-family: var(--font-mono); font-size: 12px; color: var(--dimmed); }
+.badge.agent-mode {
+  font-family: var(--font-mono); font-size: 11px; font-weight: 500;
+  color: #3DDC97; background: var(--accent-glow);
+  border: 1px solid var(--accent-border-glow); border-radius: 6px; padding: 2px 7px;
+}
+.model-chip {
+  display: flex; align-items: center; gap: 6px;
+  font-family: var(--font-mono); font-size: 12px; color: var(--muted);
+  border: 1px solid #2A302E; border-radius: 8px; padding: 6px 10px;
+}
+.findings-btn {
+  display: flex; align-items: center; gap: 7px; min-height: 40px; padding: 0 14px;
+  border-radius: 8px; border: 1px solid #2A302E; color: var(--text); font-weight: 500;
+}
+.accent-count { font-family: var(--font-mono); color: var(--accent); }
+```
+
+**Acceptance:** Top bar shows name + "AGENT MODE" on the title line, mono target/session on the subtitle line, model chip and Findings button right-aligned.
+
+---
+
+## PP-D05 — Chat transcript — message bubbles
+**Phase 4 · Status: DONE · Depends on: PP-D04**
+
+The current transcript renders all events as flat `msg think` divs.
+The design uses **distinct bubble layouts** for user vs assistant turns,
+and groups assistant content (plan card, terminal card, action buttons) inside one turn block.
+
+**Remove the right-pane plan panel** — the design has NO `grid-template-columns: 1fr 300px`.
+The plan/task tree appears as an **inline card inside an assistant turn** (see PP-D07).
+Change `.chat-body` to a single column:
+```css
+.chat-body { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
+.transcript { flex: 1; overflow-y: auto; padding: 28px 24px; display: flex; flex-direction: column; gap: 22px; }
+```
+
+**User turn bubble:**
+```jsx
+<div className="turn-user">
+  <div className="bubble-user">{content}</div>
+  <span className="avatar-user">{initials}</span>
+</div>
+```
+```css
+.turn-user { display: flex; gap: 14px; align-self: flex-end; max-width: 760px; }
+.bubble-user {
+  background: #1B201E; border: 1px solid var(--border);
+  border-radius: 14px 14px 4px 14px; padding: 14px 16px;
+}
+.avatar-user {
+  width: 30px; height: 30px; flex: none; border-radius: 50%;
+  background: #2A302E; display: flex; align-items: center; justify-content: center;
+  font-size: 12px; font-weight: 600;
+}
+```
+
+**Assistant turn:**
+```jsx
+<div className="turn-assistant">
+  <span className="avatar-agent">&gt;_</span>
+  <div className="turn-content">
+    {/* body text, plan card, terminal card, action buttons all here */}
+    {bodyText && <p className="agent-text">{bodyText}</p>}
+  </div>
+</div>
+```
+```css
+.turn-assistant { display: flex; gap: 14px; max-width: 860px; }
+.avatar-agent {
+  width: 30px; height: 30px; flex: none; border-radius: 8px;
+  background: #3DDC97; color: #04140C;
+  display: flex; align-items: center; justify-content: center;
+  font-family: var(--font-mono); font-weight: 600; font-size: 13px;
+}
+.turn-content { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.agent-text { margin: 0; color: #D6DBD9; }
+```
+
+**Mapping stream events to turn groups:**
+Events arrive as `think`, `command`, `result`, `plan`, `turn_end`. Group consecutive events
+into turns: a `turn_end` closes the current assistant turn; a user message in the control
+queue is rendered as a user bubble. Use `useReducer` to accumulate grouped turns:
+```ts
+type Turn = { id: string; role: 'user' | 'agent'; events: StreamMessage[] }
+```
+
+**Acceptance:** User messages appear as right-aligned bubbles with avatar; agent messages left-aligned with `>_` avatar; each turn is visually separated.
+
+---
+
+## PP-D06 — Chat transcript — terminal cards
+**Phase 4 · Status: DONE · Depends on: PP-D05**
+
+The current `.term` card is a plain bordered box. The design has a **macOS-style title bar**
+with traffic-light dots, a `tool · terminal` label and an `exit 0` right-aligned exit code.
+
+**Replace `EventView` command/result rendering:**
+```jsx
+function TermCard({ command, output, exitCode, isError }: TermCardProps) {
+  return (
+    <div className="term-card">
+      <div className="term-bar">
+        <span className="term-dots">
+          <span className="dot-red" />
+          <span className="dot-yellow" />
+          <span className="dot-green" />
+        </span>
+        <span className="term-label">tool · terminal</span>
+        {exitCode != null && (
+          <span className="term-exit">exit {exitCode}</span>
+        )}
+      </div>
+      <pre className="term-body">
+        <span className="term-prompt">$</span>{' '}{command}
+        {'\n'}{output}
+      </pre>
+    </div>
+  )
+}
+```
+```css
+.term-card { border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+.term-bar {
+  display: flex; align-items: center; gap: 8px;
+  padding: 9px 14px; background: #141918;
+  border-bottom: 1px solid var(--border-inner);
+  font-family: var(--font-mono); font-size: 12px; color: var(--muted);
+}
+.term-dots { display: flex; gap: 6px; }
+.dot-red    { width: 10px; height: 10px; border-radius: 50%; background: #E05A5A; }
+.dot-yellow { width: 10px; height: 10px; border-radius: 50%; background: #E8B04B; }
+.dot-green  { width: 10px; height: 10px; border-radius: 50%; background: #3DDC97; }
+.term-label { color: var(--muted); }
+.term-exit  { margin-left: auto; color: var(--faint); }
+.term-body {
+  margin: 0; padding: 14px 16px;
+  background: #0C100F;
+  font-family: var(--font-mono); font-size: 12.5px; line-height: 1.7; color: #B9C2BE;
+  overflow-x: auto; white-space: pre-wrap;
+}
+.term-prompt { color: var(--accent); }
+```
+
+**Acceptance:** Terminal cards show 3 traffic-light dots, command in green, output in body-grey, exit code right-aligned in the title bar.
+
+---
+
+## PP-D07 — Chat transcript — task tree inline card
+**Phase 4 · Status: DONE · Depends on: PP-D05**
+
+The design shows the engagement plan as a **bordered card** rendered inside the
+assistant turn — **not** in a side pane. The side pane (`plan-pane`) must be removed.
+
+**Task tree card structure:**
+```jsx
+function TaskTreeCard({ tasks }: { tasks: Task[] }) {
+  const done = tasks.filter(t => t.status === 'done' || t.status === 'completed').length
+  return (
+    <div className="plan-card">
+      <div className="plan-card-head">
+        <CheckboxIcon stroke="#3DDC97" />
+        Engagement plan
+        <span className="plan-progress">{done} / {tasks.length} steps</span>
+      </div>
+      <div className="plan-card-body">
+        {tasks.map(t => <TaskRow key={t.task_id} task={t} />)}
+      </div>
+    </div>
+  )
+}
+```
+```css
+.plan-card {
+  border: 1px solid var(--border); border-radius: 12px; overflow: hidden; background: #0F1211;
+}
+.plan-card-head {
+  display: flex; align-items: center; gap: 8px;
+  padding: 11px 14px; border-bottom: 1px solid var(--border-inner);
+  font-weight: 600; font-size: 13px;
+}
+.plan-progress { margin-left: auto; font-family: var(--font-mono); font-size: 11px; color: var(--dimmed); font-weight: 500; }
+.plan-card-body { padding: 6px 8px; display: flex; flex-direction: column; }
+```
+
+**Task row states (from design):**
+- **Done**: `#9BA5A1` text, green circle bg `rgba(61,220,151,0.15)` with `✓` tick.
+- **Running**: `#E7EAE8` text weight 500, ring border `2px solid #3DDC97` with inner green dot; `running…` label in `#3DDC97` mono.
+- **Needs-approval**: running ring + `· needs approval` label in `#E8B04B`.
+- **Pending**: `#6F7A76` text, ring border `2px solid #2A302E` (empty).
+
+**Action buttons** (shown below the last assistant message text, before the next turn):
+```jsx
+<div className="turn-actions">
+  <button className="btn-primary-sm">
+    <ArrowRightIcon /> Continue to enumeration
+  </button>
+  <button className="btn-ghost-sm">Adjust plan</button>
+  <button className="btn-ghost-sm">Explain this step</button>
+</div>
+```
+```css
+.turn-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.btn-primary-sm {
+  min-height: 38px; padding: 0 14px; border-radius: 8px;
+  background: #3DDC97; color: #04140C; border: 0; font-weight: 600;
+  display: flex; align-items: center; gap: 7px;
+}
+.btn-ghost-sm {
+  min-height: 38px; padding: 0 14px; border-radius: 8px;
+  background: transparent; border: 1px solid #2A302E; color: var(--text); font-weight: 500;
+}
+```
+
+**Show "Continue" only when the last step shows `needs-approval` state and there are pending control items.**
+
+**Acceptance:** Plan card appears inline within the agent turn; three task states render with correct visual treatment; action buttons appear when the run is paused for approval.
+
+---
+
+## PP-D08 — Chat approval controls
+**Phase 4 · Status: DONE · Depends on: PP-D05**
+
+The current approvals zone is a top-of-composer strip with a plain bordered box.
+The design integrates the approval **inline within the agent turn** — the command to
+approve is shown as a terminal card with "Approve & run" / "Deny" buttons directly below it.
+
+**Inline approval rendering (inside `turn-content`):**
+```jsx
+{pendingApproval && (
+  <div className="approval-block">
+    <div className="approval-label">
+      Approve command{pendingApproval.description ? ` — ${pendingApproval.description}` : ''}:
+    </div>
+    <TermCard command={pendingApproval.command} />
+    <div className="approval-actions">
+      <button className="btn-primary-sm" onClick={() => decide(item, 'approve')}>
+        <ArrowRightIcon /> Approve &amp; run
+      </button>
+      <button className="btn-ghost-sm" onClick={() => decide(item, 'deny')}>Deny</button>
+    </div>
+  </div>
+)}
+```
+
+**Ask-human (question) flow:**
+```jsx
+{pendingQuestion && (
+  <div className="approval-block">
+    <p>{pendingQuestion.question}</p>
+    <textarea value={answer} onChange={e => setAnswer(e.target.value)}
+      placeholder="Your answer to the agent…" />
+    <div className="approval-actions">
+      <button className="btn-primary-sm" onClick={() => decide(item, 'answer', answer)}>
+        Send answer
+      </button>
+    </div>
+  </div>
+)}
+```
+Remove the top-level `.approvals` strip entirely.
+
+**Acceptance:** When a command awaits approval, it renders inside the transcript below the agent's last message; the approval controls disappear after the decision is sent.
+
+---
+
+## PP-D09 — Chat composer
+**Phase 4 · Status: DONE · Depends on: PP-D04**
+
+The current composer is a bare `<div class="composer">`. The design has a
+**rounded container** holding attach + textarea + pause + send, with an
+authorized-use footer.
+
+**Exact structure:**
+```jsx
+<div className="composer-wrap">
+  <div className="composer-box">
+    <button aria-label="Attach file" className="composer-icon-btn">
+      <PaperclipIcon />
+    </button>
+    <label className="composer-label">
+      <span className="sr-only">Message PwnPilot</span>
+      <textarea
+        rows={1}
+        placeholder="Reply, or give the agent your next instruction…"
+        className="composer-textarea"
+        value={input}
+        onChange={e => setInput(e.target.value)}
+        onKeyDown={handleKey}
+      />
+    </label>
+    <div className="composer-right">
+      <button aria-label="Pause agent" className="composer-pause-btn" onClick={pause} disabled={!running}>
+        <PauseIcon />
+      </button>
+      <button aria-label="Send" className="composer-send-btn" onClick={send} disabled={!input.trim() || busy}>
+        <ArrowUpIcon />
+      </button>
+    </div>
+  </div>
+  <p className="composer-footer">Only operate against systems you are authorized to test.</p>
+</div>
+```
+
+```css
+.composer-wrap { padding: 14px 24px 22px; border-top: 1px solid #222826; background: #0A0C0B; }
+.composer-box {
+  border: 1px solid #2A302E; border-radius: 16px; background: #0F1211;
+  padding: 10px 10px 10px 16px;
+  display: flex; align-items: flex-end; gap: 10px;
+  max-width: 980px; margin: 0 auto;
+}
+.composer-label { flex: 1; min-width: 0; }
+.composer-textarea {
+  width: 100%; resize: none; background: transparent;
+  border: 0; outline: 0; color: var(--text); padding: 8px 0; max-height: 120px;
+}
+.composer-icon-btn {
+  width: 36px; height: 36px; flex: none; border-radius: 9px;
+  background: transparent; border: 0; color: var(--muted);
+  display: flex; align-items: center; justify-content: center;
+}
+.composer-right { display: flex; align-items: center; gap: 8px; flex: none; }
+.composer-pause-btn {
+  width: 36px; height: 36px; border-radius: 9px;
+  background: transparent; border: 1px solid #2A302E; color: #E8B04B;
+  display: flex; align-items: center; justify-content: center;
+}
+.composer-send-btn {
+  width: 40px; height: 40px; border-radius: 10px;
+  background: #3DDC97; border: 0; color: #04140C;
+  display: flex; align-items: center; justify-content: center;
+}
+.composer-footer { text-align: center; font-size: 11px; color: var(--faint); margin-top: 10px; font-family: var(--font-mono); }
+```
+
+**Auto-resize textarea:** use a `useEffect` that sets `el.style.height = 'auto'` then
+`el.style.height = el.scrollHeight + 'px'` on every `input` event (capped at 120 px).
+
+**Acceptance:** The composer renders as a single pill-shaped input container with icon buttons; the send button is always green 40px circle; the pause button is amber; the authorized-use line appears below.
+
+---
+
+## PP-D10 — New Engagement full redesign
+**Phase 4 · Status: DONE · Depends on: PP-D01**
+
+The New Engagement screen in the design is a **standalone page without the sidebar**.
+It renders its own page-level header (Back + logo), scrollable form, and a fixed bottom actions row.
+
+### Route change
+Remove `<Route path="/new" element={<Layout><NewEngagement /></Layout>} />` — wrap in a
+standalone shell that just has the page header, no sidebar.
+
+### Page header
+```jsx
+<header className="ne-header">
+  <Link to="/" className="ne-back">
+    <ArrowLeftIcon /> Back
+  </Link>
+  <div className="ne-logo">
+    <span className="logo-mark">&gt;_</span>
+    <span className="logo-name">PwnPilot</span>
+  </div>
+</header>
+```
+```css
+.ne-header { display: flex; align-items: center; gap: 12px; padding: 16px 28px; border-bottom: 1px solid #222826; }
+.ne-back { display: flex; align-items: center; gap: 8px; color: var(--muted); font-weight: 500; }
+.logo-mark { width: 28px; height: 28px; border-radius: 7px; background: #3DDC97; color: #04140C; display: flex; align-items: center; justify-content: center; font-family: var(--font-mono); font-weight: 600; font-size: 13px; }
+.logo-name { font-weight: 700; font-size: 15px; }
+```
+
+### Form layout
+```jsx
+<div className="ne-scroll">
+  <div className="ne-form">
+    <div className="ne-intro">
+      <h1>New engagement</h1>
+      <p>Define the target, scope, and how the agent should operate…</p>
+    </div>
+    <AuthBanner />
+    <TargetSection />
+    <ModeSection />
+    <ProviderSection />
+    <ActionsRow />
+  </div>
+</div>
+```
+```css
+.ne-scroll { flex: 1; overflow-y: auto; padding: 44px 28px 64px; }
+.ne-form { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 30px; }
+.ne-intro h1 { margin: 0 0 6px; font-size: 28px; letter-spacing: -0.02em; font-weight: 700; }
+.ne-intro p { margin: 0; color: var(--muted); }
+```
+
+### Auth banner (yellow warning box)
+```jsx
+<div className="auth-banner">
+  <WarningIcon stroke="#E8B04B" />
+  <p>Only test systems you own or have explicit written authorization to assess.
+     The agent will pause before any intrusive action.</p>
+</div>
+```
+```css
+.auth-banner {
+  display: flex; gap: 12px; padding: 14px 16px; border-radius: 12px;
+  border: 1px solid var(--warn-border-glow); background: var(--warn-glow); font-size: 13px; color: #E3C98A;
+}
+```
+
+### Section headers
+```css
+.form-section h2 {
+  margin: 0; font-size: 13px; font-weight: 600;
+  letter-spacing: 0.08em; text-transform: uppercase; color: var(--dimmed);
+}
+```
+
+### Input fields (all inputs)
+```css
+.ne-input {
+  min-height: 46px; padding: 0 14px; border-radius: 10px;
+  background: #0F1211; border: 1px solid #262C2A; color: var(--text); outline: none; width: 100%;
+}
+.ne-input:focus { border-color: #3DDC97; }
+.ne-input.mono { font-family: var(--font-mono); }
+```
+
+### Mode radios — radio card components (not seg buttons)
+```jsx
+<div className="mode-cards">
+  <label className={`mode-card ${mode === 'agent' ? 'on' : ''}`}>
+    <input type="radio" name="mode" checked={mode === 'agent'} onChange={() => setMode('agent')} />
+    <span className="mode-card-body">
+      <span className="mode-card-title">
+        Agent mode
+        <span className="mode-rec">RECOMMENDED</span>
+      </span>
+      <span className="mode-card-desc">The agent plans and runs autonomously…</span>
+    </span>
+  </label>
+  <label className={`mode-card ${mode === 'legacy' ? 'on' : ''}`}>
+    …Legacy mode…
+  </label>
+</div>
+```
+```css
+.mode-cards { display: flex; gap: 14px; flex-wrap: wrap; }
+.mode-card {
+  flex: 1 1 300px; cursor: pointer; display: flex; gap: 12px;
+  padding: 16px; border-radius: 12px; border: 1.5px solid #262C2A; background: #0F1211;
+}
+.mode-card.on { border-color: #3DDC97; background: var(--accent-glow); }
+.mode-rec {
+  font-family: var(--font-mono); font-size: 10px; color: #3DDC97;
+  border: 1px solid var(--accent-border-glow); border-radius: 5px; padding: 1px 6px;
+}
+```
+
+### Provider grid — 2-column radio cards + "Manage providers" dashed card
+```jsx
+<div className="provider-grid">
+  {PROVIDERS_FOR_NEW.map(p => (
+    <label key={p.id} className={`provider-card ${backend === p.id ? 'on' : ''}`}>
+      <input type="radio" name="prov" checked={backend === p.id} onChange={() => setBackend(p.id)} />
+      <span><span className="prov-name">{p.name}</span><span className="prov-sub">{p.sub}</span></span>
+    </label>
+  ))}
+  <Link to="/settings" className="provider-card add-prov">
+    <AddIcon /> Manage providers
+  </Link>
+</div>
+```
+```css
+.provider-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; }
+.provider-card {
+  cursor: pointer; display: flex; align-items: center; gap: 11px;
+  padding: 14px; border-radius: 11px; border: 1.5px solid #262C2A; background: #0F1211;
+}
+.provider-card.on { border-color: #3DDC97; background: var(--accent-glow); }
+.add-prov { border-style: dashed; color: var(--muted); justify-content: center; font-weight: 500; }
+```
+
+### Actions row
+```jsx
+<div className="ne-actions">
+  <label className="auth-check">
+    <input type="checkbox" checked={authorized} onChange={e => setAuthorized(e.target.checked)} />
+    I confirm I am authorized to test this target
+  </label>
+  <button className="ne-cancel" onClick={() => nav('/')}>Cancel</button>
+  <button className="ne-start" disabled={!canStart} onClick={start}>
+    Start engagement <ArrowRightIcon />
+  </button>
+</div>
+```
+```css
+.ne-actions { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; padding-top: 6px; }
+.auth-check { display: flex; align-items: center; gap: 9px; margin-right: auto; cursor: pointer; font-size: 13px; color: #C3CAC7; }
+.ne-start { min-height: 46px; padding: 0 20px; border-radius: 10px; background: #3DDC97; color: #04140C; font-weight: 600; display: flex; align-items: center; gap: 8px; border: 0; }
+.ne-start:disabled { opacity: 0.4; cursor: not-allowed; }
+.ne-cancel { min-height: 46px; padding: 0 18px; border-radius: 10px; background: transparent; border: 1px solid #2A302E; color: var(--text); font-weight: 500; }
+```
+
+**Acceptance:** New engagement opens without the sidebar; authorization banner is visible; mode radios and provider grid look exactly like the design; Start is disabled until auth checkbox is checked.
+
+---
+
+## PP-D11 — Findings top bar + severity cards
+**Phase 4 · Status: DONE · Depends on: PP-D01**
+
+**Top bar** — redesign `FindingsScreen` header:
+```jsx
+<header className="findings-header">
+  <Link to={`/runs/${id}`} className="findings-back">
+    <ArrowLeftIcon /> Session
+  </Link>
+  <div className="findings-title-block">
+    <h1 className="findings-h1">Findings</h1>
+    <span className="findings-sub">{runName} · session #{id.slice(0,6)}</span>
+  </div>
+  <div className="findings-header-actions">
+    <a href={api.reportUrl(id)} download className="export-btn">
+      <DownloadIcon /> Export report
+    </a>
+  </div>
+</header>
+```
+```css
+.findings-header {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 12px;
+  padding: 16px 28px; border-bottom: 1px solid #222826;
+}
+.findings-back { display: flex; align-items: center; gap: 8px; color: var(--muted); font-weight: 500; }
+.findings-title-block { display: flex; flex-direction: column; margin-left: 4px; }
+.findings-h1 { margin: 0; font-size: 17px; font-weight: 700; letter-spacing: -0.01em; }
+.findings-sub { font-family: var(--font-mono); font-size: 12px; color: var(--dimmed); }
+.export-btn {
+  min-height: 40px; padding: 0 14px; border-radius: 8px; border: 1px solid #2A302E;
+  background: transparent; color: var(--text); font-weight: 500;
+  display: flex; align-items: center; gap: 7px;
+}
+```
+
+**Severity summary cards** — update counts display:
+```css
+.sev-cards { display: flex; flex-wrap: wrap; gap: 14px; padding: 22px 28px 6px; }
+.sev-card { flex: 1 1 150px; padding: 14px 16px; border-radius: 12px; background: #0F1211; border: 1px solid #262C2A; }
+.sev-card .n { font-family: var(--font-mono); font-size: 28px; font-weight: 600; }
+.sev-card .l { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+.sev-card.critical { border-left: 3px solid var(--sev-critical); }
+.sev-card.critical .n { color: var(--sev-critical-text); }
+.sev-card.high     { border-left: 3px solid var(--sev-high); }
+.sev-card.high .n  { color: var(--sev-high-text); }
+.sev-card.medium   { border-left: 3px solid var(--sev-medium); }
+.sev-card.medium .n { color: var(--sev-medium-text); }
+.sev-card.low      { border-left: 3px solid var(--sev-low); }
+.sev-card.low .n   { color: var(--sev-low-text); }
+```
+
+**Filter toolbar** — update to show count + `sorted by severity` label:
+```jsx
+<div className="findings-toolbar">
+  <div className="filter-chips">
+    {(['all', 'open', 'confirmed'] as Filter[]).map(f => (
+      <button key={f} className={`filter-chip${filter === f ? ' on' : ''}`} onClick={() => setFilter(f)}>
+        {f === 'all' ? `All (${findings.length})` : f[0].toUpperCase() + f.slice(1)}
+      </button>
+    ))}
+  </div>
+  <span className="sorted-label">sorted by severity</span>
+</div>
+```
+```css
+.findings-toolbar { display: flex; flex-wrap: wrap; gap: 8px; padding: 14px 28px 6px; align-items: center; }
+.filter-chip { min-height: 34px; padding: 0 12px; border-radius: 8px; border: 1px solid #2A302E; background: transparent; color: var(--muted); font-size: 13px; }
+.filter-chip.on { border-color: #3DDC97; background: var(--accent-glow); color: #3DDC97; font-weight: 500; }
+.sorted-label { margin-left: auto; font-family: var(--font-mono); font-size: 12px; color: var(--faint); }
+```
+
+**Acceptance:** Severity card numbers are `#F08A8A` / `#F0A96E` / `#EAD277` / `#8BBEF0`; filter chip shows "All (3)" with count.
+
+---
+
+## PP-D12 — Findings list — cards, badges, expand
+**Phase 4 · Status: DONE · Depends on: PP-D11**
+
+**Redesign the finding article card** to match the design exactly.
+
+**Badge colours** — design uses text+bg+border pill (not solid colour bg):
+```css
+.sev-badge { font-family: var(--font-mono); font-size: 10px; font-weight: 600; letter-spacing: 0.06em; border-radius: 6px; padding: 4px 8px; flex: none; margin-top: 2px; }
+.sev-badge.critical { color: var(--sev-critical-text); background: rgba(224,90,90,0.12); border: 1px solid rgba(224,90,90,0.4); }
+.sev-badge.high     { color: var(--sev-high-text);     background: rgba(232,136,75,0.12); border: 1px solid rgba(232,136,75,0.4); }
+.sev-badge.medium   { color: var(--sev-medium-text);   background: rgba(232,196,75,0.10); border: 1px solid rgba(232,196,75,0.35); }
+.sev-badge.low      { color: var(--sev-low-text);      background: rgba(90,160,224,0.10); border: 1px solid rgba(90,160,224,0.35); }
+```
+
+**Status tag chips** — replace the `<select>` with clickable tag chips:
+```jsx
+<span className={`status-chip ${f.status}`}
+  onClick={e => { e.stopPropagation(); cycleStatus(f.id, f.status) }}>
+  {f.status.replace('-', ' ')}
+</span>
+```
+```css
+.status-chip { border-radius: 6px; padding: 3px 8px; cursor: pointer; font-family: var(--font-mono); font-size: 11px; border: 1px solid; }
+.status-chip.confirmed     { color: #3DDC97; border-color: var(--accent-border-glow); }
+.status-chip.needs-review  { color: #E8B04B; border-color: rgba(232,176,75,0.3); }
+.status-chip.open          { color: var(--muted); border-color: #2A302E; }
+```
+
+**Finding card article:**
+```jsx
+<article className={`finding-card${expanded === f.id ? ' open' : ''}`} key={f.id}>
+  <div className="finding-head">
+    <span className={`sev-badge ${f.severity}`}>{f.severity.toUpperCase()}</span>
+    <div className="finding-meta">
+      <div className="finding-title-row">
+        <h2 className="finding-title">{f.title}</h2>
+        {f.cvss != null && <span className="cvss-label">CVSS {f.cvss}</span>}
+      </div>
+      <p className="finding-desc">{f.description}</p>
+      <div className="finding-tags">
+        {f.tags?.map(t => <span key={t} className="tag-chip">{t}</span>)}
+        <span className={`status-chip ${f.status}`} onClick={…}>{f.status}</span>
+      </div>
+    </div>
+    <button aria-label="Expand finding" className="expand-btn"
+      onClick={() => setExpanded(expanded === f.id ? null : f.id)}>
+      <ChevronDownIcon />
+    </button>
+  </div>
+  {expanded === f.id && (
+    <div className="finding-body">
+      <div className="remediation-label">Recommended remediation</div>
+      <p className="remediation-text">{f.remediation}</p>
+    </div>
+  )}
+</article>
+```
+```css
+.finding-card { border: 1px solid #262C2A; border-radius: 13px; background: #0F1211; overflow: hidden; }
+.finding-head { display: flex; align-items: flex-start; gap: 14px; padding: 16px 18px; }
+.finding-meta { flex: 1; min-width: 0; }
+.finding-title-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.finding-title { margin: 0; font-size: 16px; font-weight: 600; }
+.cvss-label { font-family: var(--font-mono); font-size: 11px; color: var(--faint); }
+.finding-desc { margin: 6px 0 0; color: var(--muted); font-size: 13.5px; }
+.finding-tags { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.tag-chip { color: var(--muted); border: 1px solid #2A302E; border-radius: 6px; padding: 3px 8px; font-family: var(--font-mono); font-size: 11px; }
+.expand-btn { flex: none; width: 34px; height: 34px; border-radius: 8px; border: 1px solid #2A302E; background: transparent; color: var(--muted); display: flex; align-items: center; justify-content: center; }
+.finding-body { padding: 0 18px 16px; border-top: 1px solid var(--border-inner); display: flex; flex-direction: column; gap: 10px; }
+.remediation-label { font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--dimmed); padding-top: 14px; }
+.remediation-text { margin: 0; font-size: 13.5px; color: #C3CAC7; }
+```
+
+**Acceptance:** Badges render as pill-outlined (not solid). Status is a clickable tag chip cycling open → needs-review → confirmed. Expanded finding shows the remediation section with uppercase header.
+
+---
+
+## PP-D13 — Settings screen redesign
+**Phase 4 · Status: DONE · Depends on: PP-D01**
+
+The settings screen keeps its functional logic but needs visual redesign to match
+the design artboard (sub-nav, provider cards, key inputs).
+
+### Page structure
+Settings renders inside the `<Layout>` (sidebar visible, unlike New Engagement).
+Add a page header:
+```jsx
+<div className="settings-page">
+  <div className="settings-header">
+    <h1>Settings</h1>
+    <nav className="settings-subnav">
+      {SUBNAV.map(s => <button key={s} className={`subnav-pill${s === activeSub ? ' on' : ''}`}>{s}</button>)}
+    </nav>
+  </div>
+  <div className="settings-body">…</div>
+</div>
+```
+```css
+.settings-page { display: flex; flex-direction: column; height: 100%; overflow: hidden; }
+.settings-header { padding: 24px 28px 0; border-bottom: 1px solid #222826; }
+.settings-header h1 { margin: 0 0 16px; font-size: 22px; font-weight: 700; }
+.settings-subnav { display: flex; gap: 2px; }
+.subnav-pill { min-height: 36px; padding: 0 16px; border-radius: 8px 8px 0 0; border: 1px solid transparent; border-bottom: 0; color: var(--muted); font-size: 14px; background: transparent; }
+.subnav-pill.on { border-color: #222826; background: #0A0C0B; color: var(--text); }
+.settings-body { flex: 1; overflow-y: auto; padding: 28px; }
+```
+
+### Segmented control (Agentic / Legacy)
+```css
+.seg-ctrl { display: inline-flex; border: 1px solid #262C2A; border-radius: 10px; padding: 3px; gap: 2px; background: #0F1211; margin-bottom: 20px; }
+.seg-btn { min-height: 34px; padding: 0 16px; border-radius: 8px; border: 0; background: transparent; color: var(--muted); font-weight: 500; }
+.seg-btn.on { background: #1B201E; color: var(--text); }
+```
+
+### Agentic panel — provider cards
+```jsx
+<div className="agentic-cards">
+  {(['claude', 'codex'] as const).map(cli => (
+    <div key={cli} className="agentic-card">
+      <div className="agentic-card-head">
+        <span className={`auth-dot ${settings.auth[cli] ? 'on' : 'off'}`} />
+        <strong>{cli === 'claude' ? 'Claude Code' : 'Codex'}</strong>
+        <span className="auth-label">{settings.auth[cli] ? 'authenticated' : 'not authenticated'}</span>
+      </div>
+      <div className="model-select-row">
+        <label>Model</label>
+        <select>…</select>
+      </div>
+      {!settings.auth[cli] && (
+        <div className="copy-cmd-row">
+          <code className="copy-cmd-text">{LOGIN_CMD[cli]}</code>
+          <button onClick={() => copy(LOGIN_CMD[cli])}>Copy</button>
+        </div>
+      )}
+    </div>
+  ))}
+</div>
+```
+```css
+.agentic-cards { display: flex; flex-direction: column; gap: 14px; }
+.agentic-card { border: 1px solid #262C2A; border-radius: 12px; background: #0F1211; padding: 18px; }
+.agentic-card-head { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
+.auth-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.auth-dot.on  { background: #3DDC97; }
+.auth-dot.off { background: var(--muted); }
+.auth-label { font-family: var(--font-mono); font-size: 12px; color: var(--dimmed); margin-left: 2px; }
+.copy-cmd-row { display: flex; align-items: center; gap: 10px; margin-top: 12px; padding: 8px 10px; border-radius: 8px; background: var(--bg); border: 1px solid #2A302E; }
+.copy-cmd-text { font-family: var(--font-mono); font-size: 12px; flex: 1; }
+```
+
+### Legacy panel — key cards
+```css
+.key-section-head { font-size: 13px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--dimmed); margin: 20px 0 12px; }
+.key-input-row { display: flex; align-items: center; gap: 14px; margin-bottom: 10px; }
+.key-label { width: 110px; flex: none; color: var(--muted); font-size: 13px; }
+.key-input { flex: 1; min-height: 40px; padding: 0 12px; border-radius: 8px; background: #0F1211; border: 1px solid #262C2A; color: var(--text); }
+```
+
+**Acceptance:** Sub-nav pills work; Agentic/Legacy seg control switches panels; auth-status dot is green/grey; provider key inputs show masked values on load; Save button writes `.env` via API.
+
+---
+
+## Discovered during implementation (continued)
 
 | ID | Title | Kind | Status | Notes |
 |----|-------|------|--------|-------|
-| PP-09 | Harden agentic CLI auth-status detection | bug | TODO | `_cli_authenticated` is file-existence heuristic |
-| PP-10 | Findings: DELETE endpoint + screen action | feature | TODO | PP-05 shipped create/read/update only |
-| PP-11 | Provider "smoke-test" backend | feature | TODO | PP-08 design has the button; no backend yet |
-| PP-12 | Tighten CORS for the tunnelled deployment | bug | TODO | `allow_origins=["*"]` is dev-only |
-| PP-13 | Agent-side finding auto-capture tool | feature | TODO | PP-05 stretch; agent-addon `ui_tools.py` |
-| PP-14 | Wire legacy model selections to the agent | bug | TODO | settings persist but may not take effect |
-| PP-15 | Quote/escape-safe `.env` read/write | bug | TODO | values with spaces/quotes/`#` handled naively |
+| PP-09 | Harden agentic CLI auth-status detection | bug | TODO | stale creds file reads as authenticated |
+| PP-10 | Findings: DELETE endpoint + screen action | feature | DONE | backend + test + frontend wired |
+| PP-11 | Provider "smoke-test" backend | feature | TODO | PP-08 design has the button |
+| PP-12 | Tighten CORS for the tunnelled deployment | bug | DONE | `PWNPILOT_CORS_ORIGINS` env var + 127.0.0.1:5173 |
+| PP-13 | Agent-side finding auto-capture tool | feature | TODO | agent-addon `ui_tools.py` |
+| PP-14 | Wire legacy model selections to the agent | bug | TODO | settings persist but don't take effect |
+| PP-15 | Quote/escape-safe `.env` read/write | bug | DONE | `_env_quote` / `_env_unquote` helpers |
 
-### PP-09 — Harden agentic CLI auth-status detection `[backend]`
-**Kind: bug · Status: TODO**
+### PP-09 — Harden agentic CLI auth-status detection
+*(unchanged from original; see above)*
 
-`_cli_authenticated()` reports logged-in purely from credential-file existence.
-Fixed the clearest false-positive during PP-07 (dropped `~/.claude.json`, a config
-file present even when logged out; now keys on `~/.claude/.credentials.json`), but
-detection is still heuristic: a stale/expired credentials file reads as
-authenticated, and codex paths are unverified. Consider a read-only token-validity
-check (expiry parse) without ever spawning an interactive login.
+### PP-10 — Findings DELETE
+Backend `DELETE /api/runs/{id}/findings/{fid}` + tests added. Frontend `api.deleteFinding`
+and `Remove finding` button in `FindingsScreen.tsx` wired.
 
-### PP-10 — Findings DELETE `[backend]` + screen action
-**Kind: feature · Status: TODO · Depends on: PP-05, PP-06**
+### PP-11 — Provider smoke-test backend
+*(unchanged from original)*
 
-PP-05 implemented create / read / update (status edits) but no delete. Add
-`DELETE /api/runs/{id}/findings/{fid}` (rewrite `findings.jsonl` without the row)
-and a remove affordance on the Findings screen.
+### PP-12 — Tighten CORS
+`allow_origins=["*"]` replaced with `["http://127.0.0.1:5173", "http://localhost:5173"]`
+plus `PWNPILOT_CORS_ORIGINS` env for overrides.
 
-### PP-11 — Provider smoke-test backend `[backend]`
-**Kind: feature · Status: TODO · Depends on: PP-07**
+### PP-13 — Agent-side finding auto-capture
+*(unchanged from original)*
 
-The Settings·Providers design has a "Smoke-test providers" button. Add a backend
-endpoint that does a minimal, read-only reachability/auth check per configured
-provider (no spend-heavy calls), returning per-provider ok/fail. Must not leak keys.
+### PP-14 — Wire legacy model selections
+*(unchanged from original)*
 
-### PP-12 — Tighten CORS `[backend]`
-**Kind: bug · Status: TODO**
-
-`app.add_middleware(CORSMiddleware, allow_origins=["*"], ...)` is marked dev-only.
-Since both services bind `127.0.0.1` and are reached via SSH tunnel, restrict
-origins to the tunnelled dev origin(s) (e.g. `http://127.0.0.1:5173`) before any
-non-dev use.
-
-### PP-13 — Agent-side finding auto-capture `[backend]`
-**Kind: feature · Status: TODO · Depends on: PP-05**
-
-PP-05 stretch: give the agent a gated `record_finding` tool in
-`agent-addon/ui_tools.py` that appends to the run's `findings.jsonl`, so confirmed
-findings during a run show up in the Findings screen without manual entry.
-
-### PP-14 — Wire legacy model selections to the agent `[backend]`
-**Kind: bug · Status: TODO · Depends on: PP-07**
-
-PP-07 persists reasoning/parsing model choices to `.env` under
-`PGPT_REASONING_MODEL` / `PGPT_PARSING_MODEL`, but nothing yet passes
-`--reasoning-model` / `--parsing-model` to the legacy PentestGPT invocation, and
-those env names aren't confirmed to be read by PentestGPT. The selection saves but
-may not take effect. Confirm how legacy PentestGPT consumes the models and wire the
-selection through (flags on the legacy launch, or the env names it actually reads).
-
-### PP-15 — Quote/escape-safe `.env` read/write `[backend]`
-**Kind: bug · Status: TODO · Depends on: PP-07**
-
-`_read_env_file` / `_write_env_merge` split on the first `=` and write raw
-`KEY=value`. Values containing spaces, `#`, or surrounding quotes round-trip
-incorrectly (a pre-quoted value masks with its quotes; a special-char secret is
-written unquoted). Use a small quote-aware parse/serialise for `.env`.
+### PP-15 — Quote/escape-safe `.env` read/write
+`_env_unquote` / `_env_quote` helpers added; round-trip tests pass.

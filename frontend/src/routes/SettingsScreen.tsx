@@ -55,7 +55,7 @@ export function SettingsScreen() {
         providers,
       })
       setSettings(updated)
-      setKeys({}) // clear entered secrets; masked values come from the server
+      setKeys({})
       setMsg('Saved to .env')
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : String(e))
@@ -72,74 +72,70 @@ export function SettingsScreen() {
   }
 
   return (
-    <div className="screen screen-pad">
-      <h1>Settings</h1>
-
-      <div className="settings-nav">
-        {SUBNAV.map((s) => (
-          <span key={s} className={`pill${s === 'Providers' ? ' on' : ''}`}>
-            {s}
-          </span>
-        ))}
+    <div className="settings-page">
+      <div className="settings-header">
+        <h1>Settings</h1>
+        <nav className="settings-subnav">
+          {SUBNAV.map((s) => (
+            <button key={s} type="button" className={`subnav-pill${s === 'Providers' ? ' on' : ''}`}>
+              {s}
+            </button>
+          ))}
+        </nav>
       </div>
 
-      <div className="seg" role="tablist" aria-label="Provider mode">
-        <button
-          role="tab"
-          aria-selected={tab === 'agentic'}
-          className={tab === 'agentic' ? 'on' : ''}
-          onClick={() => setTab('agentic')}
-        >
-          Agentic
-        </button>
-        <button
-          role="tab"
-          aria-selected={tab === 'legacy'}
-          className={tab === 'legacy' ? 'on' : ''}
-          onClick={() => setTab('legacy')}
-        >
-          Legacy
-        </button>
-      </div>
+      <div className="settings-body">
+        <div className="seg-ctrl" role="tablist" aria-label="Provider mode">
+          <button
+            role="tab"
+            aria-selected={tab === 'agentic'}
+            className={`seg-btn${tab === 'agentic' ? ' on' : ''}`}
+            onClick={() => setTab('agentic')}
+          >
+            Agentic
+          </button>
+          <button
+            role="tab"
+            aria-selected={tab === 'legacy'}
+            className={`seg-btn${tab === 'legacy' ? ' on' : ''}`}
+            onClick={() => setTab('legacy')}
+          >
+            Legacy
+          </button>
+        </div>
 
-      {err && <div className="error-banner">{err}</div>}
-      {msg && <p className="foot-note">{msg}</p>}
+        {err && <div className="error-banner">{err}</div>}
+        {msg && <p className="settings-msg">{msg}</p>}
 
-      {!settings && !err && <p className="muted">Loading…</p>}
+        {!settings && !err && <p className="muted">Loading…</p>}
 
-      {settings && tab === 'agentic' && (
-        <div className="provider-cards" style={{ marginTop: 16 }}>
-          {(['claude', 'codex'] as const).map((cli) => {
-            const authed = settings.auth[cli]
-            return (
-              <div key={cli} className="provider-card card">
-                <div className="row">
-                  <span className={`auth-dot ${authed ? 'on' : 'off'}`} />
-                  <strong>{cli === 'claude' ? 'Claude Code' : 'Codex'}</strong>
-                </div>
-                <div className="foot-note">
-                  {authed ? 'Authenticated' : 'Not authenticated'}
-                </div>
-                {!authed && (
-                  <div style={{ marginTop: 10 }}>
-                    <span className="foot-note">Log in from a terminal:</span>
-                    <div className="copy-cmd">
-                      <code>{LOGIN_CMD[cli]}</code>
+        {settings && tab === 'agentic' && (
+          <div className="agentic-cards">
+            {(['claude', 'codex'] as const).map((cli) => {
+              const authed = settings.auth[cli]
+              return (
+                <div key={cli} className="agentic-card">
+                  <div className="agentic-card-head">
+                    <span className={`auth-dot ${authed ? 'on' : 'off'}`} />
+                    <strong>{cli === 'claude' ? 'Claude Code' : 'Codex'}</strong>
+                    <span className="auth-label">{authed ? 'Authenticated' : 'Not authenticated'}</span>
+                  </div>
+                  {!authed && (
+                    <div className="copy-cmd-row">
+                      <code className="copy-cmd-text">{LOGIN_CMD[cli]}</code>
                       <button onClick={() => copy(LOGIN_CMD[cli])}>Copy</button>
                     </div>
-                  </div>
-                )}
-              </div>
-            )
-          })}
-        </div>
-      )}
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        )}
 
-      {settings && tab === 'legacy' && (
-        <div style={{ marginTop: 16 }}>
-          <div className="row" style={{ gap: 20 }}>
-            <div className="field" style={{ flex: 1 }}>
-              <label htmlFor="set-reasoning">Reasoning model</label>
+        {settings && tab === 'legacy' && (
+          <div>
+            <div className="model-select-row" style={{ marginBottom: 14 }}>
+              <label htmlFor="set-reasoning">Reasoning</label>
               <select
                 id="set-reasoning"
                 value={reasoning}
@@ -152,13 +148,9 @@ export function SettingsScreen() {
                 ))}
               </select>
             </div>
-            <div className="field" style={{ flex: 1 }}>
-              <label htmlFor="set-parsing">Parsing model</label>
-              <select
-                id="set-parsing"
-                value={parsing}
-                onChange={(e) => setParsing(e.target.value)}
-              >
+            <div className="model-select-row">
+              <label htmlFor="set-parsing">Parsing</label>
+              <select id="set-parsing" value={parsing} onChange={(e) => setParsing(e.target.value)}>
                 {MODEL_OPTIONS.map((m) => (
                   <option key={m} value={m}>
                     {m || '— default —'}
@@ -166,41 +158,42 @@ export function SettingsScreen() {
                 ))}
               </select>
             </div>
-          </div>
 
-          <h2 style={{ fontSize: 13, textTransform: 'uppercase', color: 'var(--muted)' }}>
-            Provider keys
-          </h2>
-          {PROVIDERS.map((p) => {
-            const state = settings.providers[p]
-            return (
-              <div key={p} className="key-card">
-                <label htmlFor={`key-${p}`}>{PROVIDER_LABEL[p]}</label>
-                <input
-                  id={`key-${p}`}
-                  type="password"
-                  value={keys[p] ?? ''}
-                  placeholder={state?.set ? `saved (${state.masked})` : 'not set'}
-                  onChange={(e) => setKeys((k) => ({ ...k, [p]: e.target.value }))}
-                />
-              </div>
-            )
-          })}
-          <p className="foot-note">
-            Leave a field blank to keep the stored key. Keys are masked on reload and never
-            returned in plaintext.
-          </p>
+            <div className="key-section-head">Provider keys</div>
+            {PROVIDERS.map((p) => {
+              const state = settings.providers[p]
+              return (
+                <div key={p} className="key-input-row">
+                  <label className="key-label" htmlFor={`key-${p}`}>
+                    {PROVIDER_LABEL[p]}
+                  </label>
+                  <input
+                    id={`key-${p}`}
+                    className="key-input"
+                    type="password"
+                    value={keys[p] ?? ''}
+                    placeholder={state?.set ? `saved (${state.masked})` : 'not set'}
+                    onChange={(e) => setKeys((k) => ({ ...k, [p]: e.target.value }))}
+                  />
+                </div>
+              )
+            })}
+            <p className="foot-note" style={{ marginTop: 10 }}>
+              Leave a field blank to keep the stored key. Keys are masked on reload and never
+              returned in plaintext.
+            </p>
 
-          <div className="row" style={{ marginTop: 12 }}>
-            <button className="primary" onClick={save} disabled={saving}>
-              {saving ? 'Saving…' : 'Save .env'}
-            </button>
-            <button disabled title="Planned — see PP-11">
-              Smoke-test providers
-            </button>
+            <div className="settings-actions">
+              <button className="primary" onClick={save} disabled={saving}>
+                {saving ? 'Saving…' : 'Save .env'}
+              </button>
+              <button disabled title="Planned — see PP-11">
+                Smoke-test providers
+              </button>
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   )
 }
