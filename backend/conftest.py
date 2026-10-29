@@ -17,6 +17,18 @@ import app as appmod  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _offline_cli_auth(monkeypatch):
+    """Keep the suite offline: never spawn a real agentic-CLI auth probe.
+
+    Tests that care about auth status override this — they monkeypatch
+    _cli_authenticated, or test _probe_cli_auth directly with a mocked
+    subprocess (see test_auth.py).
+    """
+    appmod._auth_cache.clear()
+    monkeypatch.setattr(appmod, "_probe_cli_auth", lambda name: False)
+
+
 @pytest.fixture
 def runs_dir(tmp_path, monkeypatch):
     """Point the app's run artifacts at a temp dir for the duration of a test."""

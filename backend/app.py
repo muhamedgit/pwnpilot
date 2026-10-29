@@ -11,6 +11,7 @@ import asyncio
 import glob
 import json
 import os
+import shlex
 import signal
 import sqlite3
 import subprocess
@@ -40,6 +41,9 @@ ENV_FILE = Path(
 UV = os.environ.get("UV_BIN") or shutil.which("uv") or str(Path.home() / ".local/bin/uv")
 CLAUDE = (
     os.environ.get("CLAUDE_BIN") or shutil.which("claude") or str(Path.home() / ".local/bin/claude")
+)
+CODEX = (
+    os.environ.get("CODEX_BIN") or shutil.which("codex") or str(Path.home() / ".local/bin/codex")
 )
 CHAT_SYS = (
     "You are PwnPilot, an expert offensive-security assistant helping an AUTHORIZED operator "
@@ -488,19 +492,62 @@ def _mask(value: str) -> str:
     return "••••" + v[-4:]
 
 
-def _cli_authenticated(name: str) -> bool:
-    """Best-effort, read-only check whether an agentic CLI is logged in.
+# Agentic-CLI auth probing (PP-09). A real, bounded CLI status call replaces the
+# old creds-file heuristic so stale creds never read as authenticated. Results
+# are cached briefly so /api/settings stays responsive.
+_AUTH_PROBE_TIMEOUT = 4.0  # seconds; a hung CLI reads as NOT authenticated
+_AUTH_CACHE_TTL = 15.0  # seconds
+_auth_cache: dict[str, tuple[float, bool]] = {}
 
-    Looks only for credential files the CLIs write; never spawns a login.
+
+def _auth_probe_cmd(name: str) -> list[str] | None:
+    """Argv for a cheap, auth-dependent CLI status probe (overridable via env)."""
+    override = os.environ.get(f"PWNPILOT_{name.upper()}_AUTH_CMD")
+    if override:
+        return shlex.split(override)
+    if name == "claude":
+        return [CLAUDE, "auth", "status"]
+    if name == "codex":
+        return [CODEX, "login", "status"]
+    return None
+
+
+def _probe_cli_auth(name: str) -> bool:
+    """Run the CLI's own status probe, bounded by a short timeout.
+
+    Prefers an explicit ``loggedIn`` signal from JSON status output and falls
+    back to the exit code. A non-zero exit, a timeout, a missing binary, or
+    unreadable output all read as NOT authenticated — never a false positive.
     """
-    home = Path.home()
-    # Only credential/token stores count — NOT config files like ~/.claude.json,
-    # which exist even when logged out (would be a false "authenticated").
-    candidates = {
-        "claude": [home / ".claude" / ".credentials.json"],
-        "codex": [home / ".codex" / "auth.json", home / ".config" / "codex" / "auth.json"],
-    }
-    return any(p.exists() for p in candidates.get(name, []))
+    cmd = _auth_probe_cmd(name)
+    if not cmd:
+        return False
+    try:
+        proc = subprocess.run(
+            cmd, capture_output=True, text=True, timeout=_AUTH_PROBE_TIMEOUT
+        )
+    except Exception:
+        return False
+    out = (getattr(proc, "stdout", "") or "").strip()
+    if out:
+        try:
+            data = json.loads(out)
+            if isinstance(data, dict) and "loggedIn" in data:
+                return bool(data["loggedIn"])
+        except Exception:
+            pass
+    return proc.returncode == 0
+
+
+def _cli_authenticated(name: str) -> bool:
+    """Whether an agentic CLI is logged in, cached briefly (PP-09)."""
+    now = time.monotonic()
+    hit = _auth_cache.get(name)
+    if hit and (now - hit[0]) < _AUTH_CACHE_TTL:
+        return hit[1]
+    ok = _probe_cli_auth(name)
+    _auth_cache[name] = (now, ok)
+    return ok
 
 
 def _settings_payload() -> dict[str, Any]:
