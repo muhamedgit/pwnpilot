@@ -152,6 +152,11 @@
 .approval-label { font-weight: 500; }
 .approval-block textarea { min-height: 70px; }
 .approval-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+/* advisory gating hint (PP-17) — informational only, never auto-acts */
+.rule-hint { font-family: var(--font-mono); font-size: 12px; }
+.rule-hint code { font-family: var(--font-mono); }
+.rule-hint-allow { color: var(--accent); }
+.rule-hint-deny { color: var(--sev-critical-text); }
 
 /* -- composer (PP-D09) -- */
 .composer-wrap { padding: 14px 24px 22px; border-top: 1px solid var(--border-strong); background: var(--bg); }

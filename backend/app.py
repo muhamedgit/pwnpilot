@@ -8,6 +8,7 @@ Run:  uvicorn app:app --host 127.0.0.1 --port 8800
 from __future__ import annotations
 
 import asyncio
+import fnmatch
 import glob
 import json
 import os
@@ -697,6 +698,51 @@ def _write_config(cfg: dict[str, Any]) -> None:
     tmp.replace(p)
 
 
+# ----------------------------- advisory command gating (PP-17) ------------
+# ADVISORY ONLY: classify_command never auto-runs or auto-denies anything. Its
+# result only annotates the approval card with a hint; run_command still blocks
+# on operator approval for EVERY command.
+#
+# This is the security-sensitive decision core, so it is a PURE function and is
+# unit-tested directly (tests/test_gating.py). The agent-addon runs inside the
+# PentestGPT package (only ui_tools.py is copied there), so it cannot import
+# this module; ui_tools.py keeps a byte-identical copy of this logic. Keep the
+# two in sync when editing.
+def classify_command(command: str, allow: list[str], deny: list[str]) -> dict[str, Any]:
+    """Glob-match ``command`` against advisory allow/deny rules; deny wins.
+
+    Patterns are ``fnmatch`` globs anchored to the full command string. Returns
+    ``{"match": "deny"|"allow"|None, "rule": <pattern or None>}``.
+    """
+    for pattern in deny or []:
+        if fnmatch.fnmatch(command, pattern):
+            return {"match": "deny", "rule": pattern}
+    for pattern in allow or []:
+        if fnmatch.fnmatch(command, pattern):
+            return {"match": "allow", "rule": pattern}
+    return {"match": None, "rule": None}
+
+
+def _write_gating(run_id: str, cfg: dict[str, Any]) -> None:
+    """Snapshot the active advisory rules into the run dir for the agent-addon.
+
+    Written at launch so ``ui_tools.py`` reads them from a file (no network),
+    mirroring the ``control.jsonl`` IPC pattern.
+    """
+    d = RUNS_DIR / run_id
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "gating.json").write_text(
+        json.dumps(
+            {
+                "allow_rules": list(cfg.get("allow_rules") or []),
+                "deny_rules": list(cfg.get("deny_rules") or []),
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+
 # ----------------------------- findings store -----------------------------
 SEVERITY_ORDER = ["critical", "high", "medium", "low"]
 VALID_SEVERITY = set(SEVERITY_ORDER)
@@ -883,6 +929,9 @@ def launch(req: LaunchReq) -> dict[str, Any]:
         "authorized": bool(req.authorized),
         "created": time.time(),
     })
+    # Snapshot the active advisory gating rules so the agent-addon can read them
+    # from the run dir without network (PP-17). Advisory only — never auto-acts.
+    _write_gating(run_id, _read_config())
     logf = open(RUNS_DIR / f"{run_id}.stdout.log", "w")
     proc = subprocess.Popen(
         cmd, cwd=str(AGENT_DIR), stdout=logf, stderr=subprocess.STDOUT,

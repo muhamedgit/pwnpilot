@@ -15,6 +15,7 @@ Env (set by the backend when spawning the agent):
 from __future__ import annotations
 
 import asyncio
+import fnmatch
 import json
 import os
 import time
@@ -45,6 +46,42 @@ def _append(entry: dict) -> None:
         os.fsync(f.fileno())
 
 
+def classify_command(command: str, allow: list[str], deny: list[str]) -> dict:
+    """Glob-match ``command`` against advisory allow/deny rules; deny wins.
+
+    ADVISORY ONLY: the result only annotates the approval card. ``run_command``
+    still blocks on operator approval for EVERY command. This is a byte-identical
+    copy of ``classify_command`` in ``backend/app.py`` — the addon is copied into
+    the PentestGPT package alone and cannot import the backend, so the pure logic
+    is duplicated. Keep the two in sync when editing.
+
+    Returns ``{"match": "deny"|"allow"|None, "rule": <pattern or None>}``.
+    """
+    for pattern in deny or []:
+        if fnmatch.fnmatch(command, pattern):
+            return {"match": "deny", "rule": pattern}
+    for pattern in allow or []:
+        if fnmatch.fnmatch(command, pattern):
+            return {"match": "allow", "rule": pattern}
+    return {"match": None, "rule": None}
+
+
+def _read_gating() -> tuple[list[str], list[str]]:
+    """Load the advisory allow/deny rules snapshotted into the run dir at launch."""
+    gp = _run_dir() / "gating.json"
+    if not gp.exists():
+        return [], []
+    try:
+        data = json.loads(gp.read_text(encoding="utf-8"))
+    except Exception:
+        return [], []
+    allow = data.get("allow_rules") or []
+    deny = data.get("deny_rules") or []
+    allow = [p for p in allow if isinstance(p, str)]
+    deny = [p for p in deny if isinstance(p, str)]
+    return allow, deny
+
+
 def _read_decision(item_id: str) -> dict | None:
     dp = _run_dir() / "decisions.json"
     if not dp.exists():
@@ -70,9 +107,12 @@ async def _wait(item_id: str) -> dict:
 async def run_command(command: str, description: str = "") -> str:
     """Ask the operator to approve a shell command, then run it and return output."""
     item_id = "cmd-" + uuid.uuid4().hex[:10]
+    allow, deny = _read_gating()
+    rule_hint = classify_command(command, allow, deny)
     _append({
         "id": item_id, "type": "approval", "command": command,
         "description": description, "ts": time.time(), "status": "pending",
+        "rule_hint": rule_hint,
     })
     dec = await _wait(item_id)
     if dec.get("action") != "approve":

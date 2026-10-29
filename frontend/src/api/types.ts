@@ -57,6 +57,11 @@ export interface Decision {
   command?: string // operator-edited command on approve
 }
 
+export interface RuleHint {
+  match: 'deny' | 'allow' | null
+  rule: string | null
+}
+
 export interface ControlItem {
   id: string
   type: 'approval' | 'question'
@@ -67,6 +72,7 @@ export interface ControlItem {
   status: string
   resolved: boolean
   decision: Decision | null
+  rule_hint?: RuleHint // advisory gating hint (PP-17); never auto-acts
 }
 
 export interface ControlList {
