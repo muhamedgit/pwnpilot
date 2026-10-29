@@ -165,3 +165,18 @@ export interface SettingsUpdate {
   // only non-empty values are written; empty/omitted leaves the key untouched
   providers?: Record<string, string>
 }
+
+// --- App config store (PP-16) ---
+// Launch-shaping defaults + advisory gating rules; separate from .env secrets.
+export interface AppConfig {
+  control: ControlLevel
+  backend: Backend
+  model: string
+  effort: string
+  executor_max_turns: number
+  max_decisions: number
+  require_authorization: boolean
+  out_of_scope: string
+  allow_rules: string[]
+  deny_rules: string[]
+}

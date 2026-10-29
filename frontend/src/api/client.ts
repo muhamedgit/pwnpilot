@@ -7,6 +7,7 @@ import type {
   Finding,
   LaunchReq,
   LaunchResp,
+  AppConfig,
   NewFinding,
   RunDetail,
   RunSummary,
@@ -92,6 +93,11 @@ export const api = {
   settings: () => req<Settings>('/settings'),
   saveSettings: (body: SettingsUpdate) =>
     req<Settings>('/settings', { method: 'PUT', body: JSON.stringify(body) }),
+
+  // App config store (PP-16)
+  getConfig: () => req<AppConfig>('/config'),
+  saveConfig: (partial: Partial<AppConfig>) =>
+    req<AppConfig>('/config', { method: 'PUT', body: JSON.stringify(partial) }),
 }
 
 // --- SSE stream helper for a run's live transcript ---

@@ -22,7 +22,7 @@ from typing import Any, AsyncIterator
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse, StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
 from sse_starlette.sse import EventSourceResponse
 
 import shutil
@@ -379,6 +379,41 @@ class SettingsUpdate(BaseModel):
     providers: dict[str, str] | None = None
 
 
+class AppConfig(BaseModel):
+    """App-level launch defaults + advisory gating rules (PP-16).
+
+    Stored separately from .env (secrets) and per-run meta.json. Rules are
+    advisory only — they annotate approval cards, nothing auto-runs/denies.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    control: str = "approval"  # none | ask | approval
+    backend: str = "claude"  # claude | codex
+    model: str = "opus"
+    effort: str = "high"
+    executor_max_turns: int = 20
+    max_decisions: int = 120
+    require_authorization: bool = True
+    out_of_scope: str = ""
+    allow_rules: list[str] = []
+    deny_rules: list[str] = []
+
+    @field_validator("control")
+    @classmethod
+    def _check_control(cls, v: str) -> str:
+        if v not in {"none", "ask", "approval"}:
+            raise ValueError("control must be one of ['approval', 'ask', 'none']")
+        return v
+
+    @field_validator("backend")
+    @classmethod
+    def _check_backend(cls, v: str) -> str:
+        if v not in {"claude", "codex"}:
+            raise ValueError("backend must be one of ['claude', 'codex']")
+        return v
+
+
 # provider id -> .env variable holding its key/host
 PROVIDER_ENV = {
     "openai": "OPENAI_API_KEY",
@@ -480,6 +515,62 @@ def _settings_payload() -> dict[str, Any]:
         "providers": providers,
         "auth": {"claude": _cli_authenticated("claude"), "codex": _cli_authenticated("codex")},
     }
+
+
+# ----------------------------- app config store -----------------------------
+def _config_path() -> Path:
+    """Path to the app config store (PP-16).
+
+    Derived from RUNS_DIR (so tests relocate it with the runs dir); overridable
+    via PWNPILOT_CONFIG_FILE. Never hardcodes an absolute home path.
+    """
+    override = os.environ.get("PWNPILOT_CONFIG_FILE")
+    if override:
+        return Path(override).expanduser()
+    return RUNS_DIR.parent / "pwnpilot.config.json"
+
+
+def _merge_config(current: dict[str, Any], partial: dict[str, Any]) -> dict[str, Any]:
+    """Pure: overlay ``partial`` onto ``current`` and return a validated config.
+
+    Rejects unknown keys and invalid values (e.g. a bad ``control``) by raising
+    ValueError, mirroring the side-effect-free style of ``_build_launch_env``.
+    """
+    allowed = set(AppConfig.model_fields)
+    unknown = sorted(set(partial) - allowed)
+    if unknown:
+        raise ValueError(f"unknown config keys: {unknown}")
+    merged = {**current, **partial}
+    try:
+        return AppConfig(**merged).model_dump()
+    except ValidationError as exc:
+        raise ValueError(str(exc))
+
+
+def _read_config() -> dict[str, Any]:
+    """Current config: stored file values merged over the defaults."""
+    stored: dict[str, Any] = {}
+    p = _config_path()
+    if p.exists():
+        try:
+            raw = json.loads(p.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                stored = {k: v for k, v in raw.items() if k in AppConfig.model_fields}
+        except Exception:
+            stored = {}
+    try:
+        return AppConfig(**stored).model_dump()
+    except ValidationError:
+        return AppConfig().model_dump()
+
+
+def _write_config(cfg: dict[str, Any]) -> None:
+    """Atomically persist the config (tmp file + replace), like _write_findings."""
+    p = _config_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_name(p.name + ".tmp")
+    tmp.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(p)
 
 
 # ----------------------------- findings store -----------------------------
@@ -820,6 +911,22 @@ def put_settings(upd: SettingsUpdate) -> dict[str, Any]:
     if updates:
         _write_env_merge(updates)
     return _settings_payload()
+
+
+# ----------------------------- app config -----------------------------
+@app.get("/api/config")
+def get_config() -> dict[str, Any]:
+    return _read_config()
+
+
+@app.put("/api/config")
+def put_config(partial: dict[str, Any]) -> dict[str, Any]:
+    try:
+        merged = _merge_config(_read_config(), partial)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+    _write_config(merged)
+    return merged
 
 
 # ----------------------------- chat mode -----------------------------
