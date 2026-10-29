@@ -1136,7 +1136,7 @@ and PP-D14 shell are file-isolated and may run in parallel.)
 | PP-D17 | Safety & scope section (incl. gating rules editor) | frontend | TODO | PP-D14, PP-16, PP-17 |
 | PP-D18 | Appearance section (localStorage prefs) | frontend | TODO | PP-D14 |
 | PP-D19 | New Engagement reads config defaults + rules | frontend | TODO | PP-16, PP-D16, PP-D17 |
-| PP-D20 | Findings header: run name in subtitle | frontend | TODO | — |
+| PP-D20 | Findings header: run name in subtitle | frontend | DONE | — |
 
 ---
 
@@ -1290,7 +1290,7 @@ rules read-only as a reminder.
 **Acceptance:** opening New Engagement reflects the saved defaults.
 
 ### PP-D20 — Findings header: run name in subtitle
-**Phase 5 · Status: TODO · Depends on: — · Area: frontend**
+**Phase 5 · Status: DONE · Depends on: — · Area: frontend**
 
 `FindingsScreen` subtitle currently shows only `session #xxxxxx`; the artboard shows
 `{run name} · session #0427`. Fetch `runDetail` and render `{name} · session #…`.
