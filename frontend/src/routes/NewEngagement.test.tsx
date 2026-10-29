@@ -9,9 +9,9 @@ const CONFIG: AppConfig = {
   control: 'ask',
   backend: 'codex',
   model: 'sonnet-cfg',
-  effort: 'high',
-  executor_max_turns: 20,
-  max_decisions: 120,
+  effort: 'medium',
+  executor_max_turns: 42,
+  max_decisions: 7,
   require_authorization: true,
   out_of_scope: '10.0.0.5, do not touch prod',
   allow_rules: ['nmap *'],
@@ -109,6 +109,10 @@ describe('NewEngagement config defaults (PP-D19)', () => {
       expect(body.control).toBe('ask')
       expect(body.backend).toBe('codex')
       expect(body.model).toBe('sonnet-cfg')
+      // Non-visible agent-behavior defaults are seeded from config too (PP-D16/D17).
+      expect(body.effort).toBe('medium')
+      expect(body.executor_max_turns).toBe(42)
+      expect(body.max_decisions).toBe(7)
     })
   })
 
@@ -135,6 +139,10 @@ describe('NewEngagement config defaults (PP-D19)', () => {
       expect(body.control).toBe('approval')
       expect(body.backend).toBe('claude')
       expect(body.model).toBe('opus')
+      // Fallbacks for the non-visible defaults when config is unavailable.
+      expect(body.effort).toBe('high')
+      expect(body.executor_max_turns).toBe(20)
+      expect(body.max_decisions).toBe(120)
     })
   })
 })

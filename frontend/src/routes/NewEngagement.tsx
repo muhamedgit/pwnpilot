@@ -23,6 +23,11 @@ export function NewEngagement() {
   const [backend, setBackend] = useState<Backend>('claude')
   const [control, setControl] = useState<ControlLevel>('approval')
   const [model, setModel] = useState('opus')
+  // Non-visible global agent-behavior defaults (no form controls) — seeded from
+  // config, applied to the launch (PP-D16/PP-D17).
+  const [effort, setEffort] = useState('high')
+  const [executorMaxTurns, setExecutorMaxTurns] = useState(20)
+  const [maxDecisions, setMaxDecisions] = useState(120)
   const [authorized, setAuthorized] = useState(false)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
@@ -36,6 +41,9 @@ export function NewEngagement() {
         setControl(cfg.control)
         setBackend(cfg.backend)
         setModel(cfg.model)
+        setEffort(cfg.effort)
+        setExecutorMaxTurns(cfg.executor_max_turns)
+        setMaxDecisions(cfg.max_decisions)
         setOutOfScope(cfg.out_of_scope)
       })
       .catch(() => {
@@ -64,6 +72,9 @@ export function NewEngagement() {
         out_of_scope: outOfScope.trim() || undefined,
         backend,
         model,
+        effort,
+        executor_max_turns: executorMaxTurns,
+        max_decisions: maxDecisions,
         control,
         authorized,
       })

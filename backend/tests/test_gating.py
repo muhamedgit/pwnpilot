@@ -7,10 +7,42 @@ directly (the only seam that matters here).
 """
 from __future__ import annotations
 
+import importlib.util
 import json
+import sys
+import types
+from pathlib import Path
 
 import app as appmod
 import pytest
+
+
+def _load_ui_tools():
+    """Load agent-addon/ui_tools.py with a stubbed unified_agent dependency.
+
+    Mirrors test_record_finding.py: the addon imports ``unified_agent`` (a
+    PentestGPT dep absent from the backend venv), so stub it before loading.
+    """
+    stub = types.ModuleType("unified_agent")
+
+    class _FakeRegistry:
+        def __init__(self, *a, **kw):
+            pass
+
+        def tool(self, *a, **kw):
+            def deco(fn):
+                return fn
+
+            return deco
+
+    stub.ToolRegistry = _FakeRegistry
+    sys.modules["unified_agent"] = stub
+
+    path = Path(__file__).resolve().parents[2] / "agent-addon" / "ui_tools.py"
+    spec = importlib.util.spec_from_file_location("pwnpilot_ui_tools", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
 
 
 @pytest.mark.parametrize(
@@ -34,6 +66,33 @@ import pytest
 )
 def test_classify_command(command, allow, deny, expected):
     assert appmod.classify_command(command, allow, deny) == expected
+
+
+@pytest.mark.parametrize(
+    "command,allow,deny",
+    [
+        # deny-wins when both match
+        ("rm -rf /tmp/x", ["rm*"], ["rm -rf*"]),
+        # allow-only
+        ("nmap -sV 10.0.0.1", ["nmap*"], []),
+        # no match
+        ("whoami", ["nmap*"], ["rm -rf*"]),
+        # the classic rm -rf* deny glob
+        ("rm -rf /", [], ["rm -rf*"]),
+        # empty rule sets
+        ("anything goes", [], []),
+    ],
+)
+def test_classify_command_parity_backend_vs_addon(command, allow, deny):
+    """The two copies of classify_command (backend + agent-addon) must agree.
+
+    The addon keeps a hand-synced copy of the logic (it cannot import the
+    backend); this test is the guard that the two stay in sync.
+    """
+    ui_tools = _load_ui_tools()
+    assert appmod.classify_command(command, allow, deny) == ui_tools.classify_command(
+        command, allow, deny
+    )
 
 
 def test_classify_command_matches_full_command_string():

@@ -64,10 +64,11 @@ def classify_command(command: str, allow: list[str], deny: list[str]) -> dict:
     """Glob-match ``command`` against advisory allow/deny rules; deny wins.
 
     ADVISORY ONLY: the result only annotates the approval card. ``run_command``
-    still blocks on operator approval for EVERY command. This is a byte-identical
-    copy of ``classify_command`` in ``backend/app.py`` — the addon is copied into
+    still blocks on operator approval for EVERY command. The LOGIC here is kept
+    in sync with ``backend/app.py:classify_command`` — the addon is copied into
     the PentestGPT package alone and cannot import the backend, so the pure logic
-    is duplicated. Keep the two in sync when editing.
+    is duplicated (a backend parity test guards that the two agree). Keep the two
+    in sync when editing.
 
     Returns ``{"match": "deny"|"allow"|None, "rule": <pattern or None>}``.
     """

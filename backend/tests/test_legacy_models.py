@@ -46,7 +46,7 @@ def test_launch_invocation_carries_configured_models(client, runs_dir, env_file,
             return None
 
     monkeypatch.setattr(appmod.subprocess, "Popen", FakePopen)
-    r = client.post("/api/launch", json={"target": "t", "goal": "g"})
+    r = client.post("/api/launch", json={"target": "t", "goal": "g", "authorized": True})
     assert r.status_code == 200, r.text
     assert captured["env"]["PGPT_REASONING_MODEL"] == "rmodel"
     assert captured["env"]["PGPT_PARSING_MODEL"] == "pmodel"

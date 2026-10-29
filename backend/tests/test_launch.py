@@ -89,6 +89,9 @@ def test_launch_backwards_compatible_without_new_fields(client, runs_dir, monkey
             return None
 
     monkeypatch.setattr(app.subprocess, "Popen", FakePopen)
+    # Disable the authorization gate so an unauthorized launch still proceeds,
+    # keeping this test focused on field defaults (authorized stays False).
+    client.put("/api/config", json={"require_authorization": False})
     r = client.post("/api/launch", json={"target": "t", "goal": "g"})
     assert r.status_code == 200, r.text
     meta = json.loads((runs_dir / r.json()["run_id"] / "meta.json").read_text())
@@ -107,3 +110,59 @@ def test_launch_rejects_unknown_backend(client, runs_dir, monkeypatch):
     monkeypatch.setattr(app.subprocess, "Popen", FakePopen)
     r = client.post("/api/launch", json={"target": "t", "goal": "g", "backend": "evilcorp"})
     assert r.status_code == 400
+
+
+# --- require_authorization enforcement (PP-D16/PP-D17) ---------------------
+def test_launch_blocks_unauthorized_when_required(client, runs_dir, monkeypatch):
+    """Default config requires authorization: an unauthorized launch is 403."""
+    spawned: list[str] = []
+
+    class FakePopen:
+        def __init__(self, cmd, **kw):
+            spawned.append("spawn")
+            self.pid = 1
+
+        def poll(self):
+            return None
+
+    monkeypatch.setattr(app.subprocess, "Popen", FakePopen)
+    r = client.post("/api/launch", json={"target": "t", "goal": "g", "authorized": False})
+    assert r.status_code == 403, r.text
+    assert spawned == []  # rejected before spawning anything
+
+
+def test_launch_allows_authorized_when_required(client, runs_dir, monkeypatch):
+    """With authorization required, an authorized launch reaches the spawn path."""
+    spawned: list[str] = []
+
+    class FakePopen:
+        def __init__(self, cmd, **kw):
+            spawned.append("spawn")
+            self.pid = 1
+
+        def poll(self):
+            return None
+
+    monkeypatch.setattr(app.subprocess, "Popen", FakePopen)
+    r = client.post("/api/launch", json={"target": "t", "goal": "g", "authorized": True})
+    assert r.status_code == 200, r.text
+    assert spawned == ["spawn"]
+
+
+def test_launch_allows_unauthorized_when_not_required(client, runs_dir, monkeypatch):
+    """When config turns off require_authorization, an unauthorized launch is allowed."""
+    spawned: list[str] = []
+
+    class FakePopen:
+        def __init__(self, cmd, **kw):
+            spawned.append("spawn")
+            self.pid = 1
+
+        def poll(self):
+            return None
+
+    monkeypatch.setattr(app.subprocess, "Popen", FakePopen)
+    client.put("/api/config", json={"require_authorization": False})
+    r = client.post("/api/launch", json={"target": "t", "goal": "g", "authorized": False})
+    assert r.status_code == 200, r.text
+    assert spawned == ["spawn"]

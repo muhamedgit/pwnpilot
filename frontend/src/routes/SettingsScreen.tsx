@@ -389,8 +389,8 @@ function AgentBehaviorSection({
       <div className="settings-section-head">
         <h2>Agent behavior</h2>
         <p className="muted">
-          Defaults applied to every new engagement. You can still override them per run on the New
-          Engagement screen.
+          These are the defaults applied to every new engagement. The target and scope are still
+          chosen per engagement on the New Engagement screen.
         </p>
       </div>
 

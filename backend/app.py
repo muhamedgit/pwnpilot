@@ -706,7 +706,8 @@ def _write_config(cfg: dict[str, Any]) -> None:
 # This is the security-sensitive decision core, so it is a PURE function and is
 # unit-tested directly (tests/test_gating.py). The agent-addon runs inside the
 # PentestGPT package (only ui_tools.py is copied there), so it cannot import
-# this module; ui_tools.py keeps a byte-identical copy of this logic. Keep the
+# this module; ui_tools.py keeps a copy whose LOGIC is kept in sync with this
+# one (a parity test in tests/test_gating.py guards that they agree). Keep the
 # two in sync when editing.
 def classify_command(command: str, allow: list[str], deny: list[str]) -> dict[str, Any]:
     """Glob-match ``command`` against advisory allow/deny rules; deny wins.
@@ -913,6 +914,11 @@ def _build_launch_env(req: LaunchReq, extra: dict[str, str] | None = None) -> di
 def launch(req: LaunchReq) -> dict[str, Any]:
     if (req.backend or "claude") not in VALID_BACKEND:
         raise HTTPException(400, f"backend must be one of {sorted(VALID_BACKEND)}")
+    # Enforce the global require_authorization default (PP-D16/PP-D17): when it
+    # is on, refuse to spawn for an unauthorized request before doing any work.
+    cfg = _read_config()
+    if cfg.get("require_authorization") and not req.authorized:
+        raise HTTPException(403, "authorization required: confirm you are authorized to test this target")
     run_id = "trial-" + uuid.uuid4().hex[:12]
     cmd = _build_launch_cmd(req, run_id)
     # Forward the operator's stored legacy reasoning/parsing models (PP-14).
