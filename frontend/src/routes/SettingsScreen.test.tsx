@@ -1,9 +1,9 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { SettingsScreen } from './SettingsScreen'
-import type { Settings } from '../api/types'
+import type { AppConfig, Settings, SmokeTestResult } from '../api/types'
 
 const SETTINGS: Settings = {
   reasoning_model: 'gpt-4o',
@@ -18,14 +18,56 @@ const SETTINGS: Settings = {
   auth: { claude: true, codex: false },
 }
 
-function mockFetch(s: Settings) {
-  return vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-    new Response(JSON.stringify(s), {
-      status: 200,
-      headers: { 'Content-Type': 'application/json' },
-    }),
-  )
+const CONFIG: AppConfig = {
+  control: 'approval',
+  backend: 'claude',
+  model: 'opus',
+  effort: 'high',
+  executor_max_turns: 20,
+  max_decisions: 120,
+  require_authorization: true,
+  out_of_scope: '10.0.0.0/8',
+  allow_rules: ['nmap *'],
+  deny_rules: ['rm -rf *'],
 }
+
+function json(body: unknown) {
+  return new Response(JSON.stringify(body), {
+    status: 200,
+    headers: { 'Content-Type': 'application/json' },
+  })
+}
+
+// Blanket mock: every call resolves to the Settings payload. Fine for PP-D14
+// shell tests and the agentic/legacy static rendering.
+function mockFetch(s: Settings) {
+  return vi.spyOn(globalThis, 'fetch').mockResolvedValue(json(s))
+}
+
+// URL-routing mock for sections that also hit /config and /smoke-test.
+function mockApi(opts: {
+  settings?: Settings
+  config?: AppConfig
+  smoke?: SmokeTestResult
+  onConfigPut?: (body: unknown) => void
+}) {
+  const settings = opts.settings ?? SETTINGS
+  const config = opts.config ?? CONFIG
+  const smoke = opts.smoke ?? { ok: true, latency_ms: 42, detail: 'reachable' }
+  return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const url = typeof input === 'string' ? input : (input as Request).url ?? String(input)
+    if (url.includes('/smoke-test')) return json(smoke)
+    if (url.endsWith('/api/config')) {
+      if (init?.method === 'PUT' && opts.onConfigPut) {
+        opts.onConfigPut(JSON.parse(String(init.body)))
+      }
+      return json(config)
+    }
+    return json(settings)
+  })
+}
+
+afterEach(() => vi.restoreAllMocks())
 
 function renderScreen() {
   return render(
@@ -63,7 +105,7 @@ describe('SettingsScreen (PP-D14)', () => {
     renderScreen()
 
     // Providers is the default section: agentic auth status surfaces.
-    await waitFor(() => expect(screen.getByText('Authenticated')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText('CLI authenticated')).toBeInTheDocument())
     expect(screen.getByText('Not authenticated')).toBeInTheDocument()
 
     // switch to Legacy: masked key surfaces, never a plaintext secret
@@ -78,15 +120,74 @@ describe('SettingsScreen (PP-D14)', () => {
     const user = userEvent.setup()
     renderScreen()
 
-    await waitFor(() => expect(screen.getByText('Authenticated')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText('CLI authenticated')).toBeInTheDocument())
 
-    await user.click(screen.getByRole('button', { name: 'Appearance' }))
-    expect(screen.getByRole('button', { name: 'Appearance' })).toHaveAttribute(
+    await user.click(screen.getByRole('button', { name: 'Safety & scope' }))
+    expect(screen.getByRole('button', { name: 'Safety & scope' })).toHaveAttribute(
       'aria-current',
       'page',
     )
-    // Stub placeholder is shown; Providers content is gone.
-    expect(screen.getByText(/coming soon/i)).toBeInTheDocument()
-    expect(screen.queryByText('Authenticated')).not.toBeInTheDocument()
+    // The Safety heading is shown; Providers content is gone.
+    expect(screen.getByRole('heading', { name: /safety & scope/i })).toBeInTheDocument()
+    expect(screen.queryByText('CLI authenticated')).not.toBeInTheDocument()
+  })
+})
+
+describe('Providers section (PP-D15)', () => {
+  it('renders the agentic backend cards with BACKEND tag, model selector, and auth line', async () => {
+    mockApi({})
+    renderScreen()
+
+    await waitFor(() => expect(screen.getByText('CLI authenticated')).toBeInTheDocument())
+    // Claude card: mono BACKEND tag + a model <select>
+    expect(screen.getByText('BACKEND=claude')).toBeInTheDocument()
+    expect(screen.getByText('BACKEND=codex')).toBeInTheDocument()
+    const claudeModel = screen.getByLabelText(/claude code model/i) as HTMLSelectElement
+    expect(Array.from(claudeModel.options).map((o) => o.value)).toContain('opus')
+    // Re-run login affordance exists
+    expect(screen.getAllByRole('button', { name: /login/i }).length).toBeGreaterThan(0)
+  })
+
+  it('runs a per-card agentic smoke-test and shows the result', async () => {
+    mockApi({ smoke: { ok: true, latency_ms: 88, detail: 'claude CLI reachable' } })
+    const user = userEvent.setup()
+    renderScreen()
+
+    await waitFor(() => expect(screen.getByText('CLI authenticated')).toBeInTheDocument())
+    const smokeButtons = screen.getAllByRole('button', { name: /smoke-test/i })
+    await user.click(smokeButtons[0])
+    await waitFor(() => expect(screen.getByText(/claude CLI reachable/i)).toBeInTheDocument())
+  })
+
+  it('selecting an agentic model persists backend+model via config', async () => {
+    const puts: unknown[] = []
+    mockApi({ onConfigPut: (b) => puts.push(b) })
+    const user = userEvent.setup()
+    renderScreen()
+
+    await waitFor(() => expect(screen.getByText('CLI authenticated')).toBeInTheDocument())
+    const claudeModel = screen.getByLabelText(/claude code model/i)
+    await user.selectOptions(claudeModel, 'sonnet')
+    await waitFor(() => expect(puts.length).toBeGreaterThan(0))
+    expect(puts[0]).toMatchObject({ backend: 'claude', model: 'sonnet' })
+  })
+
+  it('legacy tab shows session models, provider status dots, and Ollama host field', async () => {
+    mockApi({})
+    const user = userEvent.setup()
+    renderScreen()
+
+    await waitFor(() => expect(screen.getByText('CLI authenticated')).toBeInTheDocument())
+    await user.click(screen.getByRole('tab', { name: /legacy/i }))
+
+    expect(screen.getByText(/session models/i)).toBeInTheDocument()
+    // provider env-key labels in the card grid
+    expect(screen.getByText('OPENAI_API_KEY')).toBeInTheDocument()
+    expect(screen.getByText('OLLAMA_HOST')).toBeInTheDocument()
+    // Ollama host is a text field, not a password field
+    const ollama = screen.getByLabelText(/ollama/i) as HTMLInputElement
+    expect(ollama.type).toBe('text')
+    // Save .env present
+    expect(screen.getByRole('button', { name: /save \.env/i })).toBeInTheDocument()
   })
 })

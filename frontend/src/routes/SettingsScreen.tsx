@@ -1,13 +1,16 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, ApiError } from '../api/client'
-import type { Settings } from '../api/types'
+import type { AppConfig, Backend, Settings, SmokeTestResult } from '../api/types'
 import {
   ArrowLeftIcon,
+  CheckSquareIcon,
   ClockIcon,
   ProvidersIcon,
+  RefreshIcon,
   ShieldIcon,
   SlidersIcon,
+  ZapIcon,
 } from '../components/icons'
 import './screens.css'
 
@@ -15,14 +18,42 @@ const PROVIDERS = ['openai', 'anthropic', 'gemini', 'deepseek', 'ollama'] as con
 const PROVIDER_LABEL: Record<string, string> = {
   openai: 'OpenAI',
   anthropic: 'Anthropic',
-  gemini: 'Gemini',
+  gemini: 'Google Gemini',
   deepseek: 'DeepSeek',
-  ollama: 'Ollama host',
+  ollama: 'Ollama · local',
 }
-const MODEL_OPTIONS = ['', 'gpt-4o', 'o3', 'claude-sonnet-4', 'deepseek-reasoner', 'gemini-1.5-pro']
+const PROVIDER_ENV: Record<string, string> = {
+  openai: 'OPENAI_API_KEY',
+  anthropic: 'ANTHROPIC_API_KEY',
+  gemini: 'GEMINI_API_KEY',
+  deepseek: 'DEEPSEEK_API_KEY',
+  ollama: 'OLLAMA_HOST',
+}
+const MODEL_OPTIONS = [
+  '',
+  'claude-opus-4-8',
+  'claude-sonnet-4',
+  'gpt-5.5',
+  'gpt-4o',
+  'o3',
+  'gemini-3.1-pro',
+  'deepseek-reasoner',
+  'ollama:qwen3',
+]
+
+// Per-backend agentic model menus (illustrative, bend to real CLIs).
+const AGENTIC_MODELS: Record<Backend, string[]> = {
+  claude: ['opus', 'sonnet', 'haiku'],
+  codex: ['gpt-5.5', 'gpt-5.5-pro', 'gpt-5.3-codex'],
+}
+const AGENTIC_LABEL: Record<Backend, string> = {
+  claude: 'Claude Code',
+  codex: 'Codex',
+}
 
 type Section = 'providers' | 'behavior' | 'safety' | 'appearance'
 type Tab = 'agentic' | 'legacy'
+type SmokeState = Record<string, SmokeTestResult | { running: true } | undefined>
 
 const SECTIONS: { id: Section; label: string; icon: typeof ProvidersIcon }[] = [
   { id: 'providers', label: 'Providers', icon: ProvidersIcon },
@@ -39,11 +70,13 @@ const LOGIN_CMD: Record<string, string> = {
 export function SettingsScreen() {
   const [section, setSection] = useState<Section>('providers')
   const [settings, setSettings] = useState<Settings | null>(null)
+  const [config, setConfig] = useState<AppConfig | null>(null)
   const [tab, setTab] = useState<Tab>('agentic')
   const [keys, setKeys] = useState<Record<string, string>>({})
   const [reasoning, setReasoning] = useState('')
   const [parsing, setParsing] = useState('')
   const [saving, setSaving] = useState(false)
+  const [smoke, setSmoke] = useState<SmokeState>({})
   const [msg, setMsg] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
 
@@ -56,7 +89,25 @@ export function SettingsScreen() {
         setParsing(s.parsing_model ?? '')
       })
       .catch((e) => setErr(e instanceof ApiError ? e.message : String(e)))
+    api
+      .getConfig()
+      .then(setConfig)
+      .catch(() => {
+        /* config store optional for the Providers view */
+      })
   }, [])
+
+  async function patchConfig(partial: Partial<AppConfig>) {
+    const prev = config
+    setConfig((c) => (c ? { ...c, ...partial } : c))
+    try {
+      const updated = await api.saveConfig(partial)
+      setConfig(updated)
+    } catch (e) {
+      setConfig(prev)
+      setErr(e instanceof ApiError ? e.message : String(e))
+    }
+  }
 
   async function save() {
     setSaving(true)
@@ -77,6 +128,19 @@ export function SettingsScreen() {
       setErr(e instanceof ApiError ? e.message : String(e))
     } finally {
       setSaving(false)
+    }
+  }
+
+  async function runSmoke(name: string) {
+    setSmoke((s) => ({ ...s, [name]: { running: true } }))
+    try {
+      const r = await api.smokeTest(name)
+      setSmoke((s) => ({ ...s, [name]: r }))
+    } catch (e) {
+      setSmoke((s) => ({
+        ...s,
+        [name]: { ok: false, latency_ms: null, detail: e instanceof ApiError ? e.message : String(e) },
+      }))
     }
   }
 
@@ -120,6 +184,8 @@ export function SettingsScreen() {
           {section === 'providers' && (
             <ProvidersSection
               settings={settings}
+              config={config}
+              patchConfig={patchConfig}
               tab={tab}
               setTab={setTab}
               keys={keys}
@@ -131,6 +197,8 @@ export function SettingsScreen() {
               saving={saving}
               save={save}
               copy={copy}
+              smoke={smoke}
+              runSmoke={runSmoke}
               msg={msg}
               err={err}
             />
@@ -168,8 +236,22 @@ function ComingSoon({ title, note }: { title: string; note: string }) {
   )
 }
 
+function SmokeLine({ result }: { result: SmokeTestResult | { running: true } | undefined }) {
+  if (!result) return null
+  if ('running' in result) return <span className="smoke-line running">Testing…</span>
+  const latency = result.latency_ms != null ? ` · ${result.latency_ms} ms` : ''
+  return (
+    <span className={`smoke-line ${result.ok ? 'ok' : 'bad'}`}>
+      {result.ok ? 'OK' : 'Failed'}
+      {latency} · {result.detail}
+    </span>
+  )
+}
+
 type ProvidersSectionProps = {
   settings: Settings | null
+  config: AppConfig | null
+  patchConfig: (partial: Partial<AppConfig>) => void
   tab: Tab
   setTab: (t: Tab) => void
   keys: Record<string, string>
@@ -181,12 +263,16 @@ type ProvidersSectionProps = {
   saving: boolean
   save: () => void
   copy: (text: string) => void
+  smoke: SmokeState
+  runSmoke: (name: string) => void
   msg: string | null
   err: string | null
 }
 
 function ProvidersSection({
   settings,
+  config,
+  patchConfig,
   tab,
   setTab,
   keys,
@@ -198,9 +284,24 @@ function ProvidersSection({
   saving,
   save,
   copy,
+  smoke,
+  runSmoke,
   msg,
   err,
 }: ProvidersSectionProps) {
+  // Local picks keep both backend cards showing a model; the config-default
+  // backend reflects the stored model.
+  const [picks, setPicks] = useState<Record<string, string>>({})
+  function modelFor(cli: Backend): string {
+    if (picks[cli]) return picks[cli]
+    if (config?.backend === cli && config.model) return config.model
+    return AGENTIC_MODELS[cli][0]
+  }
+  function pickModel(cli: Backend, model: string) {
+    setPicks((p) => ({ ...p, [cli]: model }))
+    patchConfig({ backend: cli, model })
+  }
+
   return (
     <>
       <div className="settings-section-head">
@@ -215,18 +316,20 @@ function ProvidersSection({
         <button
           role="tab"
           aria-selected={tab === 'agentic'}
-          className={`seg-btn${tab === 'agentic' ? ' on' : ''}`}
+          className={`seg-btn col${tab === 'agentic' ? ' on' : ''}`}
           onClick={() => setTab('agentic')}
         >
-          Agentic
+          <span className="seg-title">Agentic mode</span>
+          <span className="seg-sub">pentestgpt · CLI backends</span>
         </button>
         <button
           role="tab"
           aria-selected={tab === 'legacy'}
-          className={`seg-btn${tab === 'legacy' ? ' on' : ''}`}
+          className={`seg-btn col${tab === 'legacy' ? ' on' : ''}`}
           onClick={() => setTab('legacy')}
         >
-          Legacy
+          <span className="seg-title">Legacy mode</span>
+          <span className="seg-sub">pentestgpt-legacy · API keys</span>
         </button>
       </div>
 
@@ -237,74 +340,158 @@ function ProvidersSection({
 
       {settings && tab === 'agentic' && (
         <div className="agentic-cards">
+          <div className="info-banner accent">
+            <ZapIcon size={18} />
+            <div>
+              Agentic mode drives locally installed, pre-authenticated vendor CLIs —{' '}
+              <span className="mono">claude</span> and <span className="mono">codex</span>. No API
+              keys are stored here; you authenticate each CLI once with its own login.
+            </div>
+          </div>
+
           {(['claude', 'codex'] as const).map((cli) => {
             const authed = settings.auth[cli]
+            const isDefault = config?.backend === cli
             return (
-              <div key={cli} className="agentic-card">
+              <section key={cli} className="agentic-card">
                 <div className="agentic-card-head">
-                  <span className={`auth-dot ${authed ? 'on' : 'off'}`} />
-                  <strong>{cli === 'claude' ? 'Claude Code' : 'Codex'}</strong>
-                  <span className="auth-label">{authed ? 'Authenticated' : 'Not authenticated'}</span>
-                </div>
-                {!authed && (
-                  <div className="copy-cmd-row">
-                    <code className="copy-cmd-text">{LOGIN_CMD[cli]}</code>
-                    <button onClick={() => copy(LOGIN_CMD[cli])}>Copy</button>
+                  <div className={`backend-tile ${cli}`}>
+                    <strong>{cli === 'claude' ? 'C' : '>'}</strong>
                   </div>
-                )}
-              </div>
+                  <div className="backend-id">
+                    <div className="backend-name">
+                      {AGENTIC_LABEL[cli]}{' '}
+                      <span className="backend-tag">BACKEND={cli}</span>
+                      {isDefault && <span className="default-badge">Default</span>}
+                    </div>
+                    <div className="backend-sub">Connects via the {cli} CLI</div>
+                  </div>
+                  <span className={`auth-status ${authed ? 'on' : 'off'}`}>
+                    <span className={`auth-dot ${authed ? 'on' : 'off'}`} />
+                    {authed ? 'CLI authenticated' : 'Not authenticated'}
+                  </span>
+                </div>
+
+                <div className="agentic-card-controls">
+                  <label className="field">
+                    <span className="field-label">{AGENTIC_LABEL[cli]} model</span>
+                    <select
+                      aria-label={`${AGENTIC_LABEL[cli]} model`}
+                      value={modelFor(cli)}
+                      onChange={(e) => pickModel(cli, e.target.value)}
+                    >
+                      {AGENTIC_MODELS[cli].map((m) => (
+                        <option key={m} value={m}>
+                          {m}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <button className="ghost-btn" onClick={() => copy(LOGIN_CMD[cli])}>
+                    <RefreshIcon size={14} />
+                    {authed ? 'Re-run login' : `Run ${cli} login`}
+                  </button>
+                  <button className="ghost-btn" onClick={() => runSmoke(cli)}>
+                    <CheckSquareIcon size={14} />
+                    Smoke-test
+                  </button>
+                </div>
+
+                <div className="cmd-line">
+                  $ {LOGIN_CMD[cli]}
+                  <span className={authed ? 'ok' : 'warn'}>
+                    {authed ? ' · token stored' : ' · awaiting authentication'}
+                  </span>
+                </div>
+                <SmokeLine result={smoke[cli]} />
+              </section>
             )
           })}
         </div>
       )}
 
       {settings && tab === 'legacy' && (
-        <div>
-          <div className="model-select-row" style={{ marginBottom: 14 }}>
-            <label htmlFor="set-reasoning">Reasoning</label>
-            <select
-              id="set-reasoning"
-              value={reasoning}
-              onChange={(e) => setReasoning(e.target.value)}
-            >
-              {MODEL_OPTIONS.map((m) => (
-                <option key={m} value={m}>
-                  {m || '— default —'}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="model-select-row">
-            <label htmlFor="set-parsing">Parsing</label>
-            <select id="set-parsing" value={parsing} onChange={(e) => setParsing(e.target.value)}>
-              {MODEL_OPTIONS.map((m) => (
-                <option key={m} value={m}>
-                  {m || '— default —'}
-                </option>
-              ))}
-            </select>
+        <div className="legacy-wrap">
+          <div className="info-banner">
+            <ClockIcon size={18} />
+            <div>
+              Legacy mode talks to providers through their official SDKs. Keys are read from your
+              environment or <span className="mono">.env</span> — only the providers you configure
+              are enabled. Models are chosen per session.
+            </div>
           </div>
 
-          <div className="key-section-head">Provider keys</div>
-          {PROVIDERS.map((p) => {
-            const state = settings.providers[p]
-            return (
-              <div key={p} className="key-input-row">
-                <label className="key-label" htmlFor={`key-${p}`}>
-                  {PROVIDER_LABEL[p]}
-                </label>
-                <input
-                  id={`key-${p}`}
-                  className="key-input"
-                  type="password"
-                  value={keys[p] ?? ''}
-                  placeholder={state?.set ? `saved (${state.masked})` : 'not set'}
-                  onChange={(e) => setKeys((k) => ({ ...k, [p]: e.target.value }))}
-                />
-              </div>
-            )
-          })}
-          <p className="foot-note" style={{ marginTop: 10 }}>
+          <section className="legacy-card">
+            <div className="key-section-head">Session models</div>
+            <div className="session-model-grid">
+              <label className="field">
+                <span className="field-label mono">--reasoning-model</span>
+                <select
+                  id="set-reasoning"
+                  value={reasoning}
+                  onChange={(e) => setReasoning(e.target.value)}
+                >
+                  {MODEL_OPTIONS.map((m) => (
+                    <option key={m} value={m}>
+                      {m || '— default —'}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="field">
+                <span className="field-label mono">--parsing-model</span>
+                <select
+                  id="set-parsing"
+                  value={parsing}
+                  onChange={(e) => setParsing(e.target.value)}
+                >
+                  {MODEL_OPTIONS.map((m) => (
+                    <option key={m} value={m}>
+                      {m || '— default —'}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          </section>
+
+          <div className="provider-grid">
+            {PROVIDERS.map((p) => {
+              const state = settings.providers[p]
+              const isOllama = p === 'ollama'
+              return (
+                <div key={p} className={`provider-key-card${isOllama ? ' accent' : ''}`}>
+                  <div className="provider-key-head">
+                    <span className="provider-key-name">{PROVIDER_LABEL[p]}</span>
+                    <span className={`auth-dot ${state?.set ? 'on' : 'off'}`} />
+                  </div>
+                  <label className="field">
+                    <span className="field-label mono">{PROVIDER_ENV[p]}</span>
+                    <input
+                      id={`key-${p}`}
+                      className="key-input mono"
+                      aria-label={PROVIDER_LABEL[p]}
+                      type={isOllama ? 'text' : 'password'}
+                      value={keys[p] ?? ''}
+                      placeholder={state?.set ? `saved (${state.masked})` : 'not set'}
+                      onChange={(e) => setKeys((k) => ({ ...k, [p]: e.target.value }))}
+                    />
+                  </label>
+                  <div className="provider-key-foot">
+                    <button className="ghost-btn sm" onClick={() => runSmoke(p)}>
+                      Smoke-test
+                    </button>
+                    <SmokeLine result={smoke[p]} />
+                  </div>
+                </div>
+              )
+            })}
+            <button className="provider-add" disabled title="More providers coming soon">
+              Grok · Qwen · Kimi
+            </button>
+          </div>
+
+          <p className="foot-note">
             Leave a field blank to keep the stored key. Keys are masked on reload and never
             returned in plaintext.
           </p>
@@ -312,9 +499,6 @@ function ProvidersSection({
           <div className="settings-actions">
             <button className="primary" onClick={save} disabled={saving}>
               {saving ? 'Saving…' : 'Save .env'}
-            </button>
-            <button disabled title="Planned — see PP-11">
-              Smoke-test providers
             </button>
           </div>
         </div>

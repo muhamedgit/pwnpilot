@@ -144,3 +144,23 @@ export const SlidersIcon = (p: IconProps) => (
     <path d="M4 7h16M4 12h16M4 17h10" />
   </svg>
 )
+
+export const RefreshIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M4 12a8 8 0 0 1 8-8 8 8 0 0 1 6 2.7L20 9" />
+    <path d="M20 4v5h-5M20 12a8 8 0 0 1-8 8 8 8 0 0 1-6-2.7L4 15" />
+    <path d="M4 20v-5h5" />
+  </svg>
+)
+
+export const ZapIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M13 2 3 14h7l-1 8 10-12h-7z" />
+  </svg>
+)
+
+export const TrashIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+  </svg>
+)
