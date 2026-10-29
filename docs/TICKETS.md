@@ -1131,10 +1131,10 @@ and PP-D14 shell are file-isolated and may run in parallel.)
 | PP-14  | Wire legacy model selections to the agent | backend | DONE | — |
 | PP-13  | Agent-side `record_finding` tool | agent-addon | DONE | — |
 | PP-D14 | Standalone Settings page shell + 4-section nav | frontend | DONE | — |
-| PP-D15 | Providers section (agentic + legacy rebuild) | frontend | TODO | PP-D14, PP-09, PP-11, PP-14 |
-| PP-D16 | Agent behavior section | frontend | TODO | PP-D14, PP-16 |
-| PP-D17 | Safety & scope section (incl. gating rules editor) | frontend | TODO | PP-D14, PP-16, PP-17 |
-| PP-D18 | Appearance section (localStorage prefs) | frontend | TODO | PP-D14 |
+| PP-D15 | Providers section (agentic + legacy rebuild) | frontend | DONE | PP-D14, PP-09, PP-11, PP-14 |
+| PP-D16 | Agent behavior section | frontend | DONE | PP-D14, PP-16 |
+| PP-D17 | Safety & scope section (incl. gating rules editor) | frontend | DONE | PP-D14, PP-16, PP-17 |
+| PP-D18 | Appearance section (localStorage prefs) | frontend | DONE | PP-D14 |
 | PP-D19 | New Engagement reads config defaults + rules | frontend | DONE | PP-16, PP-D16, PP-D17 |
 | PP-D20 | Findings header: run name in subtitle | frontend | DONE | — |
 
@@ -1236,7 +1236,7 @@ tokens in `index.css` / `screens.css`.
 the content region; build + lint + existing tests green.
 
 ### PP-D15 — Providers section (agentic + legacy rebuild)
-**Phase 5 · Status: TODO · Depends on: PP-D14, PP-09, PP-11, PP-14 · Area: frontend**
+**Phase 5 · Status: DONE · Depends on: PP-D14, PP-09, PP-11, PP-14 · Area: frontend**
 
 Artboard-grade rebuild of both panels (`Settings.dc.html` is the reference):
 - Mode segmented control (Agentic / Legacy) with sublabels.
@@ -1252,7 +1252,7 @@ Artboard-grade rebuild of both panels (`Settings.dc.html` is the reference):
 live (not inert); masked keys shown on load; Save writes `.env`.
 
 ### PP-D16 — Agent behavior section
-**Phase 5 · Status: TODO · Depends on: PP-D14, PP-16 · Area: frontend**
+**Phase 5 · Status: DONE · Depends on: PP-D14, PP-16 · Area: frontend**
 
 Editable **defaults** bound to the config store (PP-16): default control level, default
 backend, default model + effort, `executor_max_turns`, `max_decisions`. These pre-fill New
@@ -1261,7 +1261,7 @@ Engagement. Absorbs the "Advanced — control level" `<details>` currently on Ne
 **Acceptance:** edits persist via `PUT /api/config` and survive reload.
 
 ### PP-D17 — Safety & scope section (incl. gating rules editor)
-**Phase 5 · Status: TODO · Depends on: PP-D14, PP-16, PP-17 · Area: frontend**
+**Phase 5 · Status: DONE · Depends on: PP-D14, PP-16, PP-17 · Area: frontend**
 
 Config-bound: default control level, require-authorization toggle (default on), global
 out-of-scope defaults, and the **allow/deny glob rule** editors (add/remove patterns).
@@ -1272,7 +1272,7 @@ auto-runs or auto-denies.
 show the matching rule hint (deny-wins).
 
 ### PP-D18 — Appearance section (localStorage prefs)
-**Phase 5 · Status: TODO · Depends on: PP-D14 · Area: frontend**
+**Phase 5 · Status: DONE · Depends on: PP-D14 · Area: frontend**
 
 `localStorage`-backed prefs only (no light theme — the palette is dark by design):
 density/compact toggle, mono font-size, reduce-motion. Applied via a root data-attribute /
