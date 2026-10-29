@@ -1049,7 +1049,7 @@ Add a page header:
 | PP-10 | Findings: DELETE endpoint + screen action | feature | DONE | backend + test + frontend wired |
 | PP-11 | Provider "smoke-test" backend | feature | DONE | per-provider endpoint; see Phase 5 |
 | PP-12 | Tighten CORS for the tunnelled deployment | bug | DONE | `PWNPILOT_CORS_ORIGINS` env var + 127.0.0.1:5173 |
-| PP-13 | Agent-side finding auto-capture tool | feature | TODO | agent-addon `ui_tools.py`; see Phase 5 |
+| PP-13 | Agent-side finding auto-capture tool | feature | DONE | `record_finding` in `ui_tools.py`; see Phase 5 |
 | PP-14 | Wire legacy model selections to the agent | bug | DONE | forwarded to launch + chat env; see Phase 5 |
 | PP-15 | Quote/escape-safe `.env` read/write | bug | DONE | `_env_quote` / `_env_unquote` helpers |
 
@@ -1125,17 +1125,17 @@ and PP-D14 shell are file-isolated and may run in parallel.)
 | ID | Title | Area | Status | Depends on |
 |----|-------|------|--------|------------|
 | PP-16  | App config store (`/api/config` + `config.json`) | backend | DONE | — |
-| PP-17  | Advisory command gating classifier | backend | TODO | PP-16 |
+| PP-17  | Advisory command gating classifier | backend | DONE | PP-16 |
 | PP-11  | Provider smoke-test (per-provider) | backend | DONE | — |
 | PP-09  | Harden agentic CLI auth-status detection | backend | DONE | — |
 | PP-14  | Wire legacy model selections to the agent | backend | DONE | — |
-| PP-13  | Agent-side `record_finding` tool | agent-addon | TODO | — |
+| PP-13  | Agent-side `record_finding` tool | agent-addon | DONE | — |
 | PP-D14 | Standalone Settings page shell + 4-section nav | frontend | DONE | — |
 | PP-D15 | Providers section (agentic + legacy rebuild) | frontend | TODO | PP-D14, PP-09, PP-11, PP-14 |
 | PP-D16 | Agent behavior section | frontend | TODO | PP-D14, PP-16 |
 | PP-D17 | Safety & scope section (incl. gating rules editor) | frontend | TODO | PP-D14, PP-16, PP-17 |
 | PP-D18 | Appearance section (localStorage prefs) | frontend | TODO | PP-D14 |
-| PP-D19 | New Engagement reads config defaults + rules | frontend | TODO | PP-16, PP-D16, PP-D17 |
+| PP-D19 | New Engagement reads config defaults + rules | frontend | DONE | PP-16, PP-D16, PP-D17 |
 | PP-D20 | Findings header: run name in subtitle | frontend | DONE | — |
 
 ---
@@ -1161,7 +1161,7 @@ Add an app-level settings store, separate from `.env` (secrets) and per-run `met
 validation rejecting a bad `control` value. Frontend `api.ts` gains `getConfig`/`saveConfig`.
 
 ### PP-17 — Advisory command gating classifier
-**Phase 5 · Status: TODO · Depends on: PP-16 · Area: backend + agent-addon**
+**Phase 5 · Status: DONE · Depends on: PP-16 · Area: backend + agent-addon**
 
 A **pure** classifier + wiring so the approval card can show a rule hint. **No auto-action.**
 
@@ -1210,7 +1210,7 @@ model actually takes effect.
 **Acceptance:** pytest asserts the launch/chat invocation carries the configured models.
 
 ### PP-13 — Agent-side `record_finding` tool
-**Phase 5 · Status: TODO · Depends on: — · Area: agent-addon**
+**Phase 5 · Status: DONE · Depends on: — · Area: agent-addon**
 
 Add a `record_finding` tool to `agent-addon/ui_tools.py` `REGISTRY` so the agent captures
 findings as it works. Writes directly to `findings.jsonl` in the run dir (same file-based
@@ -1281,7 +1281,7 @@ CSS, read defensively (wrap storage in try/catch).
 **Acceptance:** toggles take effect and persist across reload; no server call.
 
 ### PP-D19 — New Engagement reads config defaults + rules
-**Phase 5 · Status: TODO · Depends on: PP-16, PP-D16, PP-D17 · Area: frontend**
+**Phase 5 · Status: DONE · Depends on: PP-16, PP-D16, PP-D17 · Area: frontend**
 
 New Engagement pre-fills from `GET /api/config` (control, backend, model, OOS) and drops
 its own Advanced `<details>` (now in Agent behavior). Optionally show the active gating

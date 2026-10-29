@@ -15,6 +15,7 @@ Env (set by the backend when spawning the agent):
 from __future__ import annotations
 
 import asyncio
+import fnmatch
 import json
 import os
 import time
@@ -45,6 +46,56 @@ def _append(entry: dict) -> None:
         os.fsync(f.fileno())
 
 
+def _append_jsonl(name: str, entry: dict) -> None:
+    """Append one JSON record as a line to ``name`` in the run dir (fsync'd)."""
+    p = _run_dir() / name
+    with open(p, "a", encoding="utf-8") as f:
+        f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+        f.flush()
+        os.fsync(f.fileno())
+
+
+# Allowed finding severities — mirrors the backend's VALID_SEVERITY set so a
+# tool-recorded finding validates the same way an operator-created one does.
+VALID_SEVERITY = {"critical", "high", "medium", "low"}
+
+
+def classify_command(command: str, allow: list[str], deny: list[str]) -> dict:
+    """Glob-match ``command`` against advisory allow/deny rules; deny wins.
+
+    ADVISORY ONLY: the result only annotates the approval card. ``run_command``
+    still blocks on operator approval for EVERY command. This is a byte-identical
+    copy of ``classify_command`` in ``backend/app.py`` — the addon is copied into
+    the PentestGPT package alone and cannot import the backend, so the pure logic
+    is duplicated. Keep the two in sync when editing.
+
+    Returns ``{"match": "deny"|"allow"|None, "rule": <pattern or None>}``.
+    """
+    for pattern in deny or []:
+        if fnmatch.fnmatch(command, pattern):
+            return {"match": "deny", "rule": pattern}
+    for pattern in allow or []:
+        if fnmatch.fnmatch(command, pattern):
+            return {"match": "allow", "rule": pattern}
+    return {"match": None, "rule": None}
+
+
+def _read_gating() -> tuple[list[str], list[str]]:
+    """Load the advisory allow/deny rules snapshotted into the run dir at launch."""
+    gp = _run_dir() / "gating.json"
+    if not gp.exists():
+        return [], []
+    try:
+        data = json.loads(gp.read_text(encoding="utf-8"))
+    except Exception:
+        return [], []
+    allow = data.get("allow_rules") or []
+    deny = data.get("deny_rules") or []
+    allow = [p for p in allow if isinstance(p, str)]
+    deny = [p for p in deny if isinstance(p, str)]
+    return allow, deny
+
+
 def _read_decision(item_id: str) -> dict | None:
     dp = _run_dir() / "decisions.json"
     if not dp.exists():
@@ -70,9 +121,12 @@ async def _wait(item_id: str) -> dict:
 async def run_command(command: str, description: str = "") -> str:
     """Ask the operator to approve a shell command, then run it and return output."""
     item_id = "cmd-" + uuid.uuid4().hex[:10]
+    allow, deny = _read_gating()
+    rule_hint = classify_command(command, allow, deny)
     _append({
         "id": item_id, "type": "approval", "command": command,
         "description": description, "ts": time.time(), "status": "pending",
+        "rule_hint": rule_hint,
     })
     dec = await _wait(item_id)
     if dec.get("action") != "approve":
@@ -103,3 +157,38 @@ async def ask_human(question: str) -> str:
     })
     dec = await _wait(item_id)
     return dec.get("answer") or dec.get("note") or "(no answer provided)"
+
+
+@REGISTRY.tool(description="Record a security finding as you discover it. It is saved to the engagement's findings list (status 'open') for the operator to triage. Provide a clear title and an accurate severity (critical|high|medium|low).")
+def record_finding(
+    title: str,
+    severity: str = "medium",
+    description: str = "",
+    remediation: str = "",
+    cvss: float | None = None,
+    tags: list[str] | None = None,
+) -> str:
+    """Persist a finding to ``findings.jsonl`` in the run dir (no network).
+
+    Fields mirror the backend ``NewFinding`` schema; the record lands as status
+    ``open`` and is immediately readable via ``GET /api/runs/{id}/findings``.
+    """
+    if severity not in VALID_SEVERITY:
+        return (
+            f"[ERROR] severity must be one of {sorted(VALID_SEVERITY)} (got {severity!r}). "
+            "Finding not recorded — call record_finding again with a valid severity."
+        )
+    fid = "finding-" + uuid.uuid4().hex[:10]
+    entry = {
+        "title": title,
+        "severity": severity,
+        "cvss": cvss,
+        "status": "open",
+        "description": description or None,
+        "remediation": remediation or None,
+        "tags": list(tags or []),
+        "id": fid,
+        "ts": time.time(),
+    }
+    _append_jsonl("findings.jsonl", entry)
+    return f"Recorded finding {fid} ({severity}): {title}"

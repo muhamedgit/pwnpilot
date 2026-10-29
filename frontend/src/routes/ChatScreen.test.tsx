@@ -48,6 +48,44 @@ describe('ChatScreen (PP-02)', () => {
     expect(screen.getByRole('button', { name: /pause run/i })).toBeEnabled()
   })
 
+  it('shows the advisory deny-rule hint on a pending approval card (PP-17)', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      const json = (o: unknown) =>
+        new Response(JSON.stringify(o), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      if (url.includes('/control')) {
+        const item = {
+          id: 'cmd-1',
+          type: 'approval',
+          command: 'rm -rf /tmp/x',
+          ts: 0,
+          status: 'pending',
+          resolved: false,
+          decision: null,
+          rule_hint: { match: 'deny', rule: 'rm -rf*' },
+        }
+        return json({ items: [item], pending: [item] })
+      }
+      if (url.match(/\/runs\/[^/]+$/)) return json(DETAIL)
+      return json({})
+    })
+    render(
+      <MemoryRouter initialEntries={['/runs/trial-1']}>
+        <Routes>
+          <Route path="/runs/:id" element={<ChatScreen />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    await waitFor(() => expect(screen.getByText(/Flagged by deny rule/i)).toBeInTheDocument())
+    expect(screen.getByText('rm -rf*')).toBeInTheDocument()
+    // The approval buttons are still shown — advisory only, no auto-action.
+    expect(screen.getByRole('button', { name: /approve & run/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^deny$/i })).toBeInTheDocument()
+  })
+
   it('shows the empty state when no run is selected', () => {
     mockFetch()
     render(

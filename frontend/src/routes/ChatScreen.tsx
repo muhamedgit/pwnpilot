@@ -176,6 +176,16 @@ function AgentRun({ id }: { id: string }) {
                       {pendingApproval.description ? ` — ${pendingApproval.description}` : ''}:
                     </div>
                     <TermCard command={pendingApproval.command ?? ''} />
+                    {pendingApproval.rule_hint?.match === 'deny' && (
+                      <div className="rule-hint rule-hint-deny">
+                        Flagged by deny rule <code>{pendingApproval.rule_hint.rule}</code>
+                      </div>
+                    )}
+                    {pendingApproval.rule_hint?.match === 'allow' && (
+                      <div className="rule-hint rule-hint-allow">
+                        Allowed by rule <code>{pendingApproval.rule_hint.rule}</code>
+                      </div>
+                    )}
                     <div className="approval-actions">
                       <button className="btn-primary-sm" onClick={() => decide(pendingApproval, 'approve')}>
                         <ArrowRightIcon size={15} /> Approve &amp; run
