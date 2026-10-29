@@ -1130,13 +1130,13 @@ and PP-D14 shell are file-isolated and may run in parallel.)
 | PP-09  | Harden agentic CLI auth-status detection | backend | TODO | — |
 | PP-14  | Wire legacy model selections to the agent | backend | TODO | — |
 | PP-13  | Agent-side `record_finding` tool | agent-addon | TODO | — |
-| PP-D14 | Standalone Settings page shell + 4-section nav | frontend | TODO | — |
+| PP-D14 | Standalone Settings page shell + 4-section nav | frontend | DONE | — |
 | PP-D15 | Providers section (agentic + legacy rebuild) | frontend | TODO | PP-D14, PP-09, PP-11, PP-14 |
 | PP-D16 | Agent behavior section | frontend | TODO | PP-D14, PP-16 |
 | PP-D17 | Safety & scope section (incl. gating rules editor) | frontend | TODO | PP-D14, PP-16, PP-17 |
 | PP-D18 | Appearance section (localStorage prefs) | frontend | TODO | PP-D14 |
 | PP-D19 | New Engagement reads config defaults + rules | frontend | TODO | PP-16, PP-D16, PP-D17 |
-| PP-D20 | Findings header: run name in subtitle | frontend | TODO | — |
+| PP-D20 | Findings header: run name in subtitle | frontend | DONE | — |
 
 ---
 
@@ -1223,7 +1223,7 @@ backend's allowed set; generate the `id` the same way the backend does.
 and renders in the Findings screen. Unit test the write + schema validation.
 
 ### PP-D14 — Standalone Settings page shell + 4-section nav
-**Phase 5 · Status: TODO · Depends on: — · Area: frontend**
+**Phase 5 · Status: DONE · Depends on: — · Area: frontend**
 
 Rebuild `SettingsScreen` as a **standalone page** (move `/settings` out of `<Layout>` in
 `AppRoutes.tsx`, like `/new`). Own Back header (← Back, logo). Content area has a **left
@@ -1290,7 +1290,7 @@ rules read-only as a reminder.
 **Acceptance:** opening New Engagement reflects the saved defaults.
 
 ### PP-D20 — Findings header: run name in subtitle
-**Phase 5 · Status: TODO · Depends on: — · Area: frontend**
+**Phase 5 · Status: DONE · Depends on: — · Area: frontend**
 
 `FindingsScreen` subtitle currently shows only `session #xxxxxx`; the artboard shows
 `{run name} · session #0427`. Fetch `runDetail` and render `{name} · session #…`.

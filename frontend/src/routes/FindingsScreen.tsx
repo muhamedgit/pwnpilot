@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { api, ApiError } from '../api/client'
-import type { Finding, FindingStatus, Severity } from '../api/types'
+import type { Finding, FindingStatus, RunDetail, Severity } from '../api/types'
 import { ArrowLeftIcon, ChevronDownIcon, DownloadIcon } from '../components/icons'
 import './screens.css'
 
@@ -17,6 +17,7 @@ type Filter = 'all' | 'open' | 'confirmed'
 export function FindingsScreen() {
   const { id = '' } = useParams()
   const [findings, setFindings] = useState<Finding[]>([])
+  const [detail, setDetail] = useState<RunDetail | null>(null)
   const [filter, setFilter] = useState<Filter>('all')
   const [expanded, setExpanded] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
@@ -31,6 +32,24 @@ export function FindingsScreen() {
   useEffect(() => {
     if (id) load()
   }, [id, load])
+
+  useEffect(() => {
+    if (!id) return
+    let cancelled = false
+    api
+      .runDetail(id)
+      .then((d) => {
+        if (!cancelled) setDetail(d)
+      })
+      .catch(() => {
+        // Non-fatal: the subtitle gracefully falls back to the session id.
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [id])
+
+  const runName = detail?.name || detail?.goal || detail?.target || null
 
   const counts = useMemo(() => {
     const c: Record<Severity, number> = { critical: 0, high: 0, medium: 0, low: 0 }
@@ -73,7 +92,9 @@ export function FindingsScreen() {
         </Link>
         <div className="findings-title-block">
           <h1 className="findings-h1">Findings</h1>
-          <span className="findings-sub">session #{id.slice(0, 6)}</span>
+          <span className="findings-sub">
+            {runName ? `${runName} · ` : ''}session #{id.slice(0, 6)}
+          </span>
         </div>
         <div className="findings-header-actions">
           <a href={api.reportUrl(id)} download className="export-btn">
