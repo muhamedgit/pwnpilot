@@ -1135,7 +1135,7 @@ and PP-D14 shell are file-isolated and may run in parallel.)
 | PP-D16 | Agent behavior section | frontend | TODO | PP-D14, PP-16 |
 | PP-D17 | Safety & scope section (incl. gating rules editor) | frontend | TODO | PP-D14, PP-16, PP-17 |
 | PP-D18 | Appearance section (localStorage prefs) | frontend | TODO | PP-D14 |
-| PP-D19 | New Engagement reads config defaults + rules | frontend | TODO | PP-16, PP-D16, PP-D17 |
+| PP-D19 | New Engagement reads config defaults + rules | frontend | DONE | PP-16, PP-D16, PP-D17 |
 | PP-D20 | Findings header: run name in subtitle | frontend | DONE | — |
 
 ---
@@ -1281,7 +1281,7 @@ CSS, read defensively (wrap storage in try/catch).
 **Acceptance:** toggles take effect and persist across reload; no server call.
 
 ### PP-D19 — New Engagement reads config defaults + rules
-**Phase 5 · Status: TODO · Depends on: PP-16, PP-D16, PP-D17 · Area: frontend**
+**Phase 5 · Status: DONE · Depends on: PP-16, PP-D16, PP-D17 · Area: frontend**
 
 New Engagement pre-fills from `GET /api/config` (control, backend, model, OOS) and drops
 its own Advanced `<details>` (now in Agent behavior). Optionally show the active gating
