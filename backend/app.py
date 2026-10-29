@@ -839,11 +839,27 @@ def _build_launch_cmd(req: LaunchReq, run_id: str) -> list[str]:
     return cmd
 
 
-def _build_launch_env(req: LaunchReq) -> dict[str, str]:
-    """Pure: the process environment for a launch (control mode gating)."""
+def _legacy_model_env(env: dict[str, str]) -> dict[str, str]:
+    """Pure: reasoning/parsing model vars to forward, from stored .env values (PP-14).
+
+    Only non-blank values are forwarded, so an unset model never shadows the
+    runtime's own default.
+    """
+    out: dict[str, str] = {}
+    for var in (REASONING_MODEL_ENV, PARSING_MODEL_ENV):
+        val = (env.get(var) or "").strip()
+        if val:
+            out[var] = val
+    return out
+
+
+def _build_launch_env(req: LaunchReq, extra: dict[str, str] | None = None) -> dict[str, str]:
+    """Pure: the process environment for a launch (control mode gating + overrides)."""
     env = dict(os.environ)
     if req.control in {"approval", "ask"}:
         env["PGPT_CONTROL"] = req.control
+    if extra:
+        env.update(extra)
     return env
 
 
@@ -853,7 +869,8 @@ def launch(req: LaunchReq) -> dict[str, Any]:
         raise HTTPException(400, f"backend must be one of {sorted(VALID_BACKEND)}")
     run_id = "trial-" + uuid.uuid4().hex[:12]
     cmd = _build_launch_cmd(req, run_id)
-    env = _build_launch_env(req)
+    # Forward the operator's stored legacy reasoning/parsing models (PP-14).
+    env = _build_launch_env(req, _legacy_model_env(_read_env_file()))
     # Persist engagement meta so the UI and report can read it back.
     _write_meta(run_id, {
         "name": req.name,
@@ -1076,6 +1093,10 @@ async def chat(req: ChatReq) -> StreamingResponse:
     if req.model:
         cmd += ["--model", req.model]
 
+    # Forward the operator's stored legacy reasoning/parsing models (PP-14).
+    chat_env = dict(os.environ)
+    chat_env.update(_legacy_model_env(_read_env_file()))
+
     async def gen() -> AsyncIterator[bytes]:
         proc = await asyncio.create_subprocess_exec(
             *cmd,
@@ -1083,7 +1104,7 @@ async def chat(req: ChatReq) -> StreamingResponse:
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT,
             cwd=os.path.expanduser("~"),
-            env=dict(os.environ),
+            env=chat_env,
         )
         assert proc.stdin and proc.stdout
         proc.stdin.write(prompt.encode())
