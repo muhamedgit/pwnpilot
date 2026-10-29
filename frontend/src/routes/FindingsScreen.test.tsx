@@ -46,6 +46,34 @@ function renderScreen() {
   )
 }
 
+// Mock fetch that also serves the run detail (for the header subtitle).
+function mockFetchWithDetail(findings: Finding[], detail: unknown) {
+  return vi.spyOn(globalThis, 'fetch').mockImplementation(
+    async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/findings')) {
+        return new Response(JSON.stringify({ findings }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      if (/\/runs\/[^/]+$/.test(url)) {
+        if (detail == null) {
+          return new Response('{"detail":"not found"}', {
+            status: 404,
+            headers: { 'Content-Type': 'application/json' },
+          })
+        }
+        return new Response(JSON.stringify(detail), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } })
+    },
+  )
+}
+
 describe('FindingsScreen (PP-06)', () => {
   it('shows severity counts and filters by status', async () => {
     mockFetch(FINDINGS)
@@ -79,6 +107,34 @@ describe('FindingsScreen status chip (PP-D12)', () => {
     await waitFor(() =>
       expect(within(card).getByText('needs review', { selector: '.status-chip' })).toBeInTheDocument(),
     )
+  })
+})
+
+describe('FindingsScreen header subtitle (PP-D20)', () => {
+  it('shows the run name before the session id', async () => {
+    mockFetchWithDetail(FINDINGS, { name: 'Lab target — web assessment' })
+    renderScreen()
+
+    const sub = await screen.findByText(/Lab target — web assessment · session #trial-/)
+    expect(sub).toBeInTheDocument()
+  })
+
+  it('falls back to goal then target when name is absent', async () => {
+    mockFetchWithDetail(FINDINGS, { name: null, goal: null, target: 'scanme.example' })
+    renderScreen()
+
+    const sub = await screen.findByText(/scanme\.example · session #trial-/)
+    expect(sub).toBeInTheDocument()
+  })
+
+  it('shows only the session id when the run detail is unavailable', async () => {
+    mockFetchWithDetail(FINDINGS, null)
+    renderScreen()
+
+    // findings still render, proving the screen loaded
+    await screen.findByText('RCE in upload')
+    const sub = screen.getByText(/^session #trial-/)
+    expect(sub.textContent).toBe('session #trial-')
   })
 })
 
