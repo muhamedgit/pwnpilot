@@ -1045,12 +1045,12 @@ Add a page header:
 
 | ID | Title | Kind | Status | Notes |
 |----|-------|------|--------|-------|
-| PP-09 | Harden agentic CLI auth-status detection | bug | TODO | stale creds file reads as authenticated |
+| PP-09 | Harden agentic CLI auth-status detection | bug | DONE | real CLI probe, cached; see Phase 5 |
 | PP-10 | Findings: DELETE endpoint + screen action | feature | DONE | backend + test + frontend wired |
-| PP-11 | Provider "smoke-test" backend | feature | TODO | PP-08 design has the button |
+| PP-11 | Provider "smoke-test" backend | feature | DONE | per-provider endpoint; see Phase 5 |
 | PP-12 | Tighten CORS for the tunnelled deployment | bug | DONE | `PWNPILOT_CORS_ORIGINS` env var + 127.0.0.1:5173 |
-| PP-13 | Agent-side finding auto-capture tool | feature | TODO | agent-addon `ui_tools.py` |
-| PP-14 | Wire legacy model selections to the agent | bug | TODO | settings persist but don't take effect |
+| PP-13 | Agent-side finding auto-capture tool | feature | TODO | agent-addon `ui_tools.py`; see Phase 5 |
+| PP-14 | Wire legacy model selections to the agent | bug | DONE | forwarded to launch + chat env; see Phase 5 |
 | PP-15 | Quote/escape-safe `.env` read/write | bug | DONE | `_env_quote` / `_env_unquote` helpers |
 
 ### PP-09 — Harden agentic CLI auth-status detection
@@ -1124,11 +1124,11 @@ and PP-D14 shell are file-isolated and may run in parallel.)
 
 | ID | Title | Area | Status | Depends on |
 |----|-------|------|--------|------------|
-| PP-16  | App config store (`/api/config` + `config.json`) | backend | TODO | — |
+| PP-16  | App config store (`/api/config` + `config.json`) | backend | DONE | — |
 | PP-17  | Advisory command gating classifier | backend | TODO | PP-16 |
-| PP-11  | Provider smoke-test (per-provider) | backend | TODO | — |
-| PP-09  | Harden agentic CLI auth-status detection | backend | TODO | — |
-| PP-14  | Wire legacy model selections to the agent | backend | TODO | — |
+| PP-11  | Provider smoke-test (per-provider) | backend | DONE | — |
+| PP-09  | Harden agentic CLI auth-status detection | backend | DONE | — |
+| PP-14  | Wire legacy model selections to the agent | backend | DONE | — |
 | PP-13  | Agent-side `record_finding` tool | agent-addon | TODO | — |
 | PP-D14 | Standalone Settings page shell + 4-section nav | frontend | DONE | — |
 | PP-D15 | Providers section (agentic + legacy rebuild) | frontend | TODO | PP-D14, PP-09, PP-11, PP-14 |
@@ -1141,7 +1141,7 @@ and PP-D14 shell are file-isolated and may run in parallel.)
 ---
 
 ### PP-16 — App config store
-**Phase 5 · Status: TODO · Depends on: — · Area: backend**
+**Phase 5 · Status: DONE · Depends on: — · Area: backend**
 
 Add an app-level settings store, separate from `.env` (secrets) and per-run `meta.json`.
 
@@ -1180,7 +1180,7 @@ glob edge cases like `rm -rf*`). The decision logic is the security-sensitive co
 must be directly unit-tested. No code path auto-approves or auto-denies.
 
 ### PP-11 — Provider smoke-test (per-provider)
-**Phase 5 · Status: TODO (supersedes original) · Depends on: — · Area: backend**
+**Phase 5 · Status: DONE (supersedes original) · Depends on: — · Area: backend**
 
 - `POST /api/providers/{name}/smoke-test` → `{ok, latency_ms, detail}`.
 - Legacy providers (`openai|anthropic|gemini|deepseek|ollama`): minimal request with the
@@ -1192,7 +1192,7 @@ must be directly unit-tested. No code path auto-approves or auto-denies.
 timeout handling, and that keys are not returned in the response.
 
 ### PP-09 — Harden agentic CLI auth-status detection
-**Phase 5 · Status: TODO · Depends on: — · Area: backend**
+**Phase 5 · Status: DONE · Depends on: — · Area: backend**
 
 Replace the best-effort creds-file read in `_cli_authenticated` with a real, bounded
 check (invoke the CLI's own status/whoami with a short timeout) so stale creds don't read
@@ -1201,7 +1201,7 @@ as authenticated. Cache briefly to keep `/api/settings` responsive.
 **Acceptance:** pytest with the subprocess mocked for authed / not-authed / timeout.
 
 ### PP-14 — Wire legacy model selections to the agent
-**Phase 5 · Status: TODO · Depends on: — · Area: backend**
+**Phase 5 · Status: DONE · Depends on: — · Area: backend**
 
 The reasoning/parsing model env vars persist but don't reach the legacy runtime. Pass the
 stored `REASONING_MODEL` / `PARSING_MODEL` into the legacy launch/chat path so a chosen
