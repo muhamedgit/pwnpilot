@@ -191,3 +191,41 @@ describe('Providers section (PP-D15)', () => {
     expect(screen.getByRole('button', { name: /save \.env/i })).toBeInTheDocument()
   })
 })
+
+describe('Agent behavior section (PP-D16)', () => {
+  async function openBehavior() {
+    const user = userEvent.setup()
+    renderScreen()
+    await waitFor(() => expect(screen.getByText('CLI authenticated')).toBeInTheDocument())
+    await user.click(screen.getByRole('button', { name: 'Agent behavior' }))
+    return user
+  }
+
+  it('pre-fills the editable defaults from the config store', async () => {
+    mockApi({})
+    await openBehavior()
+    expect((screen.getByLabelText(/default control/i) as HTMLSelectElement).value).toBe('approval')
+    expect((screen.getByLabelText(/default backend/i) as HTMLSelectElement).value).toBe('claude')
+    expect((screen.getByLabelText(/executor max turns/i) as HTMLInputElement).value).toBe('20')
+    expect((screen.getByLabelText(/max decisions/i) as HTMLInputElement).value).toBe('120')
+  })
+
+  it('persists an edited default via PUT /api/config', async () => {
+    const puts: Array<Record<string, unknown>> = []
+    mockApi({ onConfigPut: (b) => puts.push(b as Record<string, unknown>) })
+    const user = await openBehavior()
+    await user.selectOptions(screen.getByLabelText(/default control/i), 'ask')
+    await waitFor(() => expect(puts.some((p) => p.control === 'ask')).toBe(true))
+  })
+
+  it('persists an edited numeric budget via PUT /api/config', async () => {
+    const puts: Array<Record<string, unknown>> = []
+    mockApi({ onConfigPut: (b) => puts.push(b as Record<string, unknown>) })
+    const user = await openBehavior()
+    const turns = screen.getByLabelText(/executor max turns/i)
+    await user.clear(turns)
+    await user.type(turns, '30')
+    await user.tab()
+    await waitFor(() => expect(puts.some((p) => p.executor_max_turns === 30)).toBe(true))
+  })
+})

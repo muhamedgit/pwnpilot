@@ -443,6 +443,10 @@ textarea.ne-input { min-height: 84px; resize: vertical; }
 .settings-actions { display: flex; gap: 12px; align-items: center; margin-top: 4px; }
 .settings-msg { color: var(--accent); font-size: 13px; }
 
+/* config-bound sections (Agent behavior / Safety & scope) */
+.config-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; max-width: 760px; }
+.config-grid .field.wide { grid-column: 1 / -1; }
+
 @media (max-width: 560px) {
-  .session-model-grid, .provider-grid { grid-template-columns: 1fr; }
+  .session-model-grid, .provider-grid, .config-grid { grid-template-columns: 1fr; }
 }

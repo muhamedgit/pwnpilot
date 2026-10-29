@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, ApiError } from '../api/client'
-import type { AppConfig, Backend, Settings, SmokeTestResult } from '../api/types'
+import type { AppConfig, Backend, ControlLevel, Settings, SmokeTestResult } from '../api/types'
 import {
   ArrowLeftIcon,
   CheckSquareIcon,
@@ -50,6 +50,14 @@ const AGENTIC_LABEL: Record<Backend, string> = {
   claude: 'Claude Code',
   codex: 'Codex',
 }
+
+const CONTROL_OPTIONS: { v: ControlLevel; label: string }[] = [
+  { v: 'approval', label: 'Approval — operator approves every command' },
+  { v: 'ask', label: 'Ask — agent asks for decisions' },
+  { v: 'none', label: 'Autonomous — agent runs itself' },
+]
+const BACKEND_OPTIONS: Backend[] = ['claude', 'codex']
+const EFFORT_OPTIONS = ['high', 'medium', 'low']
 
 type Section = 'providers' | 'behavior' | 'safety' | 'appearance'
 type Tab = 'agentic' | 'legacy'
@@ -204,10 +212,7 @@ export function SettingsScreen() {
             />
           )}
           {section === 'behavior' && (
-            <ComingSoon
-              title="Agent behavior"
-              note="Model, effort, turn and decision budgets will live here (PP-D16)."
-            />
+            <AgentBehaviorSection config={config} patchConfig={patchConfig} />
           )}
           {section === 'safety' && (
             <ComingSoon
@@ -233,6 +238,135 @@ function ComingSoon({ title, note }: { title: string; note: string }) {
       <h2>{title}</h2>
       <p className="muted">Coming soon. {note}</p>
     </div>
+  )
+}
+
+// Text/number field that commits to the store on blur (not every keystroke),
+// so dragging a number doesn't fire a PUT per digit.
+function CommitField({
+  label,
+  value,
+  type = 'text',
+  onCommit,
+}: {
+  label: string
+  value: string | number
+  type?: 'text' | 'number'
+  onCommit: (v: string) => void
+}) {
+  // Uncontrolled + keyed on the committed value: the input remounts when the
+  // store value changes, so there is no sync-in-effect. Commit happens on blur.
+  return (
+    <label className="field">
+      <span className="field-label">{label}</span>
+      <input
+        key={String(value)}
+        aria-label={label}
+        type={type}
+        defaultValue={String(value)}
+        onBlur={(e) => {
+          if (e.target.value !== String(value)) onCommit(e.target.value)
+        }}
+      />
+    </label>
+  )
+}
+
+function AgentBehaviorSection({
+  config,
+  patchConfig,
+}: {
+  config: AppConfig | null
+  patchConfig: (partial: Partial<AppConfig>) => void
+}) {
+  if (!config) {
+    return (
+      <div className="settings-section-head">
+        <h2>Agent behavior</h2>
+        <p className="muted">Loading…</p>
+      </div>
+    )
+  }
+  const commitInt = (key: 'executor_max_turns' | 'max_decisions') => (v: string) => {
+    const n = parseInt(v, 10)
+    if (!Number.isNaN(n) && n > 0) patchConfig({ [key]: n })
+  }
+  return (
+    <>
+      <div className="settings-section-head">
+        <h2>Agent behavior</h2>
+        <p className="muted">
+          Defaults applied to every new engagement. You can still override them per run on the New
+          Engagement screen.
+        </p>
+      </div>
+
+      <div className="config-grid">
+        <label className="field">
+          <span className="field-label">Default control level</span>
+          <select
+            aria-label="Default control level"
+            value={config.control}
+            onChange={(e) => patchConfig({ control: e.target.value as ControlLevel })}
+          >
+            {CONTROL_OPTIONS.map((o) => (
+              <option key={o.v} value={o.v}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="field">
+          <span className="field-label">Default backend</span>
+          <select
+            aria-label="Default backend"
+            value={config.backend}
+            onChange={(e) => patchConfig({ backend: e.target.value as Backend })}
+          >
+            {BACKEND_OPTIONS.map((b) => (
+              <option key={b} value={b}>
+                {AGENTIC_LABEL[b]}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <CommitField
+          label="Default model"
+          value={config.model}
+          onCommit={(v) => patchConfig({ model: v })}
+        />
+
+        <label className="field">
+          <span className="field-label">Reasoning effort</span>
+          <select
+            aria-label="Reasoning effort"
+            value={config.effort}
+            onChange={(e) => patchConfig({ effort: e.target.value })}
+          >
+            {EFFORT_OPTIONS.map((ef) => (
+              <option key={ef} value={ef}>
+                {ef}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <CommitField
+          label="Executor max turns"
+          type="number"
+          value={config.executor_max_turns}
+          onCommit={commitInt('executor_max_turns')}
+        />
+        <CommitField
+          label="Max decisions"
+          type="number"
+          value={config.max_decisions}
+          onCommit={commitInt('max_decisions')}
+        />
+      </div>
+    </>
   )
 }
 
