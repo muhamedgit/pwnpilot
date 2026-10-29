@@ -13,6 +13,7 @@ import type {
   RunSummary,
   Settings,
   SettingsUpdate,
+  SmokeTestResult,
   StreamMessage,
 } from './types'
 
@@ -98,6 +99,12 @@ export const api = {
   getConfig: () => req<AppConfig>('/config'),
   saveConfig: (partial: Partial<AppConfig>) =>
     req<AppConfig>('/config', { method: 'PUT', body: JSON.stringify(partial) }),
+
+  // Provider smoke-test (PP-11)
+  smokeTest: (provider: string) =>
+    req<SmokeTestResult>(`/providers/${encodeURIComponent(provider)}/smoke-test`, {
+      method: 'POST',
+    }),
 }
 
 // --- SSE stream helper for a run's live transcript ---

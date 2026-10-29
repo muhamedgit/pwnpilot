@@ -16,6 +16,8 @@ import signal
 import sqlite3
 import subprocess
 import time
+import urllib.error
+import urllib.request
 import uuid
 from pathlib import Path
 from typing import Any, AsyncIterator
@@ -564,6 +566,81 @@ def _settings_payload() -> dict[str, Any]:
     }
 
 
+# ----------------------------- provider smoke-test -----------------------------
+_SMOKE_TIMEOUT = 5.0  # seconds; bounds every smoke-test probe
+
+# provider id -> (probe URL, auth mode). "ollama" derives its URL from OLLAMA_HOST.
+_PROVIDER_PROBE: dict[str, tuple[str | None, str]] = {
+    "openai": ("https://api.openai.com/v1/models", "bearer"),
+    "anthropic": ("https://api.anthropic.com/v1/models", "x-api-key"),
+    "gemini": ("https://generativelanguage.googleapis.com/v1beta/models", "query"),
+    "deepseek": ("https://api.deepseek.com/v1/models", "bearer"),
+    "ollama": (None, "ollama"),
+}
+
+
+def _http_get(url: str, headers: dict[str, str], timeout: float) -> int:
+    """GET ``url`` and return the HTTP status code. Mockable test seam.
+
+    A 4xx/5xx response yields its status (not an exception); connection
+    problems and timeouts propagate so the caller can mark the probe failed.
+    """
+    req = urllib.request.Request(url, headers=headers, method="GET")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.status
+    except urllib.error.HTTPError as exc:
+        return exc.code
+
+
+def _provider_http_check(name: str, env: dict[str, str]) -> tuple[bool, str]:
+    """Minimal reachability/auth probe for a legacy provider. Never echoes the key."""
+    url, mode = _PROVIDER_PROBE[name]
+    key = env.get(PROVIDER_ENV.get(name, ""), "").strip()
+    headers: dict[str, str] = {}
+    if mode == "bearer":
+        headers["Authorization"] = f"Bearer {key}"
+    elif mode == "x-api-key":
+        headers["x-api-key"] = key
+        headers["anthropic-version"] = "2023-06-01"
+    elif mode == "query":
+        url = f"{url}?key={key}"
+    elif mode == "ollama":
+        base = key or "http://127.0.0.1:11434"
+        url = base.rstrip("/") + "/api/tags"
+    try:
+        status = _http_get(url or "", headers, _SMOKE_TIMEOUT)
+    except Exception as exc:
+        return False, f"unreachable: {type(exc).__name__}"
+    if status in (200, 204):
+        return True, f"reachable (HTTP {status})"
+    if status in (401, 403):
+        return False, f"auth rejected (HTTP {status})"
+    return False, f"HTTP {status}"
+
+
+def _smoke_test(name: str) -> dict[str, Any]:
+    """Per-provider smoke-test result: {ok, latency_ms, detail}. Never returns a key."""
+    start = time.monotonic()
+
+    def elapsed() -> int:
+        return round((time.monotonic() - start) * 1000)
+
+    if name in VALID_BACKEND:  # agentic: reuse the hardened CLI auth check (PP-09)
+        ok = _cli_authenticated(name)
+        return {
+            "ok": ok,
+            "latency_ms": elapsed(),
+            "detail": "authenticated" if ok else "not authenticated or CLI unreachable",
+        }
+    env = _read_env_file()
+    # non-ollama legacy providers need a key before we attempt a request
+    if name != "ollama" and not env.get(PROVIDER_ENV[name], "").strip():
+        return {"ok": False, "latency_ms": None, "detail": "no API key configured"}
+    ok, detail = _provider_http_check(name, env)
+    return {"ok": ok, "latency_ms": elapsed() if ok else None, "detail": detail}
+
+
 # ----------------------------- app config store -----------------------------
 def _config_path() -> Path:
     """Path to the app config store (PP-16).
@@ -958,6 +1035,14 @@ def put_settings(upd: SettingsUpdate) -> dict[str, Any]:
     if updates:
         _write_env_merge(updates)
     return _settings_payload()
+
+
+# ----------------------------- provider smoke-test -----------------------------
+@app.post("/api/providers/{name}/smoke-test")
+def provider_smoke_test(name: str) -> dict[str, Any]:
+    if name not in VALID_BACKEND and name not in PROVIDER_ENV:
+        raise HTTPException(404, f"unknown provider '{name}'")
+    return _smoke_test(name)
 
 
 # ----------------------------- app config -----------------------------

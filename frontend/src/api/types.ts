@@ -180,3 +180,11 @@ export interface AppConfig {
   allow_rules: string[]
   deny_rules: string[]
 }
+
+// --- Provider smoke-test (PP-11) ---
+// name is an agentic backend (claude|codex) or a legacy provider id.
+export interface SmokeTestResult {
+  ok: boolean
+  latency_ms: number | null
+  detail: string
+}
