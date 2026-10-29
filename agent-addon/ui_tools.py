@@ -46,6 +46,20 @@ def _append(entry: dict) -> None:
         os.fsync(f.fileno())
 
 
+def _append_jsonl(name: str, entry: dict) -> None:
+    """Append one JSON record as a line to ``name`` in the run dir (fsync'd)."""
+    p = _run_dir() / name
+    with open(p, "a", encoding="utf-8") as f:
+        f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+        f.flush()
+        os.fsync(f.fileno())
+
+
+# Allowed finding severities — mirrors the backend's VALID_SEVERITY set so a
+# tool-recorded finding validates the same way an operator-created one does.
+VALID_SEVERITY = {"critical", "high", "medium", "low"}
+
+
 def classify_command(command: str, allow: list[str], deny: list[str]) -> dict:
     """Glob-match ``command`` against advisory allow/deny rules; deny wins.
 
@@ -143,3 +157,38 @@ async def ask_human(question: str) -> str:
     })
     dec = await _wait(item_id)
     return dec.get("answer") or dec.get("note") or "(no answer provided)"
+
+
+@REGISTRY.tool(description="Record a security finding as you discover it. It is saved to the engagement's findings list (status 'open') for the operator to triage. Provide a clear title and an accurate severity (critical|high|medium|low).")
+def record_finding(
+    title: str,
+    severity: str = "medium",
+    description: str = "",
+    remediation: str = "",
+    cvss: float | None = None,
+    tags: list[str] | None = None,
+) -> str:
+    """Persist a finding to ``findings.jsonl`` in the run dir (no network).
+
+    Fields mirror the backend ``NewFinding`` schema; the record lands as status
+    ``open`` and is immediately readable via ``GET /api/runs/{id}/findings``.
+    """
+    if severity not in VALID_SEVERITY:
+        return (
+            f"[ERROR] severity must be one of {sorted(VALID_SEVERITY)} (got {severity!r}). "
+            "Finding not recorded — call record_finding again with a valid severity."
+        )
+    fid = "finding-" + uuid.uuid4().hex[:10]
+    entry = {
+        "title": title,
+        "severity": severity,
+        "cvss": cvss,
+        "status": "open",
+        "description": description or None,
+        "remediation": remediation or None,
+        "tags": list(tags or []),
+        "id": fid,
+        "ts": time.time(),
+    }
+    _append_jsonl("findings.jsonl", entry)
+    return f"Recorded finding {fid} ({severity}): {title}"
