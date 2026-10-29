@@ -229,3 +229,67 @@ describe('Agent behavior section (PP-D16)', () => {
     await waitFor(() => expect(puts.some((p) => p.executor_max_turns === 30)).toBe(true))
   })
 })
+
+describe('Safety & scope section (PP-D17)', () => {
+  async function openSafety() {
+    const user = userEvent.setup()
+    renderScreen()
+    await waitFor(() => expect(screen.getByText('CLI authenticated')).toBeInTheDocument())
+    await user.click(screen.getByRole('button', { name: 'Safety & scope' }))
+    return user
+  }
+
+  it('reflects require-authorization, out-of-scope, and the existing rules', async () => {
+    mockApi({})
+    await openSafety()
+    expect((screen.getByLabelText(/require authorization/i) as HTMLInputElement).checked).toBe(true)
+    expect((screen.getByLabelText(/out-of-scope/i) as HTMLTextAreaElement).value).toBe('10.0.0.0/8')
+    expect(screen.getByText('nmap *')).toBeInTheDocument()
+    expect(screen.getByText('rm -rf *')).toBeInTheDocument()
+  })
+
+  it('states the rules are advisory', async () => {
+    mockApi({})
+    await openSafety()
+    expect(screen.getAllByText(/advisory/i).length).toBeGreaterThan(0)
+    expect(screen.getByText(/nothing auto-runs or auto-denies/i)).toBeInTheDocument()
+  })
+
+  it('adds a deny pattern and persists via PUT /api/config', async () => {
+    const puts: Array<Record<string, unknown>> = []
+    mockApi({ onConfigPut: (b) => puts.push(b as Record<string, unknown>) })
+    const user = await openSafety()
+    await user.type(screen.getByLabelText(/new deny pattern/i), 'curl *')
+    await user.click(screen.getByRole('button', { name: /add deny/i }))
+    await waitFor(() =>
+      expect(
+        puts.some(
+          (p) =>
+            Array.isArray(p.deny_rules) &&
+            (p.deny_rules as string[]).includes('curl *') &&
+            (p.deny_rules as string[]).includes('rm -rf *'),
+        ),
+      ).toBe(true),
+    )
+  })
+
+  it('removes an allow pattern and persists via PUT /api/config', async () => {
+    const puts: Array<Record<string, unknown>> = []
+    mockApi({ onConfigPut: (b) => puts.push(b as Record<string, unknown>) })
+    const user = await openSafety()
+    await user.click(screen.getByRole('button', { name: /remove allow rule nmap/i }))
+    await waitFor(() =>
+      expect(
+        puts.some((p) => Array.isArray(p.allow_rules) && (p.allow_rules as string[]).length === 0),
+      ).toBe(true),
+    )
+  })
+
+  it('toggles require-authorization and persists via PUT /api/config', async () => {
+    const puts: Array<Record<string, unknown>> = []
+    mockApi({ onConfigPut: (b) => puts.push(b as Record<string, unknown>) })
+    const user = await openSafety()
+    await user.click(screen.getByLabelText(/require authorization/i))
+    await waitFor(() => expect(puts.some((p) => p.require_authorization === false)).toBe(true))
+  })
+})

@@ -447,6 +447,29 @@ textarea.ne-input { min-height: 84px; resize: vertical; }
 .config-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; max-width: 760px; }
 .config-grid .field.wide { grid-column: 1 / -1; }
 
+.safety-stack { display: flex; flex-direction: column; gap: 18px; max-width: 760px; }
+.safety-stack > .field { max-width: 360px; }
+.toggle-row { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; font-size: 14px; }
+.toggle-row input { width: auto; margin-top: 3px; accent-color: var(--accent); flex: none; }
+.oos-textarea { min-height: 70px; padding: 10px 12px; border-radius: 8px; background: var(--bg); border: 1px solid var(--border); color: var(--text); font-size: 12px; resize: vertical; }
+.advisory-banner { border-color: var(--warn-border-glow); background: var(--warn-glow); color: var(--text-body); }
+.advisory-banner svg { color: var(--warn); }
+
+.rule-editors { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.rule-editor { border: 1px solid var(--border); border-radius: 12px; background: var(--surface); padding: 15px; }
+.rule-editor .key-section-head { margin: 0 0 10px; }
+.rule-list { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.rule-empty { font-size: 13px; padding: 2px 0; }
+.rule-item { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; background: var(--bg); border: 1px solid var(--border-inner); }
+.rule-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+.rule-dot.allow { background: var(--accent); }
+.rule-dot.deny { background: var(--danger); }
+.rule-pattern { font-family: var(--font-mono); font-size: 12px; flex: 1; min-width: 0; color: var(--text); overflow-wrap: anywhere; }
+.rule-remove { min-height: 26px; padding: 0 6px; border: 0; background: transparent; color: var(--faint); border-radius: 6px; }
+.rule-remove:hover { color: var(--danger); border-color: transparent; }
+.rule-add { display: flex; gap: 8px; }
+.rule-add .key-input { flex: 1; min-width: 0; }
+
 @media (max-width: 560px) {
-  .session-model-grid, .provider-grid, .config-grid { grid-template-columns: 1fr; }
+  .session-model-grid, .provider-grid, .config-grid, .rule-editors { grid-template-columns: 1fr; }
 }

@@ -10,6 +10,7 @@ import {
   RefreshIcon,
   ShieldIcon,
   SlidersIcon,
+  TrashIcon,
   ZapIcon,
 } from '../components/icons'
 import './screens.css'
@@ -215,10 +216,7 @@ export function SettingsScreen() {
             <AgentBehaviorSection config={config} patchConfig={patchConfig} />
           )}
           {section === 'safety' && (
-            <ComingSoon
-              title="Safety & scope"
-              note="Out-of-scope rules and the command-gating editor will live here (PP-D17)."
-            />
+            <SafetyScopeSection config={config} patchConfig={patchConfig} />
           )}
           {section === 'appearance' && (
             <ComingSoon
@@ -365,6 +363,158 @@ function AgentBehaviorSection({
           value={config.max_decisions}
           onCommit={commitInt('max_decisions')}
         />
+      </div>
+    </>
+  )
+}
+
+function RuleEditor({
+  kind,
+  rules,
+  onChange,
+}: {
+  kind: 'allow' | 'deny'
+  rules: string[]
+  onChange: (next: string[]) => void
+}) {
+  const [draft, setDraft] = useState('')
+  function add() {
+    const pattern = draft.trim()
+    if (!pattern || rules.includes(pattern)) return
+    onChange([...rules, pattern])
+    setDraft('')
+  }
+  return (
+    <div className={`rule-editor ${kind}`}>
+      <div className="key-section-head">{kind === 'allow' ? 'Allow patterns' : 'Deny patterns'}</div>
+      <ul className="rule-list">
+        {rules.length === 0 && <li className="rule-empty muted">No {kind} patterns yet.</li>}
+        {rules.map((r) => (
+          <li key={r} className="rule-item">
+            <span className={`rule-dot ${kind}`} />
+            <code className="rule-pattern">{r}</code>
+            <button
+              type="button"
+              className="rule-remove"
+              aria-label={`Remove ${kind} rule ${r}`}
+              onClick={() => onChange(rules.filter((x) => x !== r))}
+            >
+              <TrashIcon size={14} />
+            </button>
+          </li>
+        ))}
+      </ul>
+      <div className="rule-add">
+        <input
+          className="key-input mono"
+          aria-label={`New ${kind} pattern`}
+          placeholder={kind === 'allow' ? 'nmap -sV *' : 'rm -rf *'}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault()
+              add()
+            }
+          }}
+        />
+        <button type="button" className="ghost-btn sm" onClick={add}>
+          Add {kind} rule
+        </button>
+      </div>
+    </div>
+  )
+}
+
+function SafetyScopeSection({
+  config,
+  patchConfig,
+}: {
+  config: AppConfig | null
+  patchConfig: (partial: Partial<AppConfig>) => void
+}) {
+  if (!config) {
+    return (
+      <div className="settings-section-head">
+        <h2>Safety &amp; scope</h2>
+        <p className="muted">Loading…</p>
+      </div>
+    )
+  }
+  return (
+    <>
+      <div className="settings-section-head">
+        <h2>Safety &amp; scope</h2>
+        <p className="muted">
+          Guardrails applied to every engagement. The command rules below are advisory only.
+        </p>
+      </div>
+
+      <div className="safety-stack">
+        <label className="field">
+          <span className="field-label">Default control level</span>
+          <select
+            aria-label="Default control level"
+            value={config.control}
+            onChange={(e) => patchConfig({ control: e.target.value as ControlLevel })}
+          >
+            {CONTROL_OPTIONS.map((o) => (
+              <option key={o.v} value={o.v}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="toggle-row">
+          <input
+            type="checkbox"
+            aria-label="Require authorization"
+            checked={config.require_authorization}
+            onChange={(e) => patchConfig({ require_authorization: e.target.checked })}
+          />
+          <span>
+            <strong>Require authorization before launch</strong>
+            <span className="muted"> — the operator must confirm they are authorized to test the target.</span>
+          </span>
+        </label>
+
+        <label className="field">
+          <span className="field-label">Default out-of-scope</span>
+          <textarea
+            key={config.out_of_scope}
+            aria-label="Default out-of-scope"
+            className="oos-textarea mono"
+            rows={3}
+            defaultValue={config.out_of_scope}
+            placeholder="Hosts, ranges or endpoints the agent must never touch"
+            onBlur={(e) => {
+              if (e.target.value !== config.out_of_scope) patchConfig({ out_of_scope: e.target.value })
+            }}
+          />
+        </label>
+
+        <div className="advisory-banner info-banner">
+          <ShieldIcon size={18} />
+          <div>
+            Command rules are <strong>advisory only</strong>. They annotate the approval card with a
+            matching-rule hint (deny wins over allow) — nothing auto-runs or auto-denies. The
+            operator still approves, edits or denies every command.
+          </div>
+        </div>
+
+        <div className="rule-editors">
+          <RuleEditor
+            kind="allow"
+            rules={config.allow_rules}
+            onChange={(next) => patchConfig({ allow_rules: next })}
+          />
+          <RuleEditor
+            kind="deny"
+            rules={config.deny_rules}
+            onChange={(next) => patchConfig({ deny_rules: next })}
+          />
+        </div>
       </div>
     </>
   )
