@@ -1075,3 +1075,229 @@ plus `PWNPILOT_CORS_ORIGINS` env for overrides.
 
 ### PP-15 — Quote/escape-safe `.env` read/write
 `_env_unquote` / `_env_quote` helpers added; round-trip tests pass.
+
+---
+
+## Phase 5 — Settings, controls & capture
+
+Agreed via a grilling session (2026-10-29). This phase makes Settings a standalone,
+artboard-grade page with **four working sections**, adds an app-level config store,
+wires the launch knobs and legacy models for real, adds an **advisory** command
+allow/deny classifier, a provider smoke-test, and an agent-side finding-capture tool.
+
+**North star:** PwnPilot is both a daily-driver and a demo piece — function *and* the
+artboard look both matter. The design canvas (`PentestGPT Web UI`,
+https://claude.ai/artifact/GXrAD7e6DPk4CEZDoQ1TFC) is a **visual guide**; structure and
+content bend to the real `claude`/`codex` + `.env` backends (e.g. provider lists reflect
+actual backends, not the mock's illustrative set). Three of the four Settings sections
+(Agent behavior / Safety & scope / Appearance) have **no artboard** — they reuse the
+Providers artboard's visual language (cards, dots, selectors, section headers, tokens).
+
+**Key decisions (fixed):**
+- Settings is a **standalone page** (own Back header, no global sidebar), four sections
+  switched by **client-side state** (no nested routes).
+- New **app config store**: `GET/PUT /api/config` backed by `config.json` under the runs
+  parent dir. `.env` stays secrets-only. Appearance prefs live in `localStorage`.
+- Command gating is **advisory only** — `run_command` still asks the operator for
+  *every* command. Rules only annotate the approval card (no auto-run, no auto-deny).
+- Rules are **glob patterns on the full command**, **global** (in `config.json`),
+  **deny-wins** when both a deny and allow rule match.
+- Smoke-test is **per-provider**. Finding capture lands findings as `open` immediately.
+
+### Task graph (blocking relationships)
+
+```
+PP-16 (config store) ─┬─> PP-D16 (Agent behavior) ──┐
+                      ├─> PP-D17 (Safety & scope) <── PP-17 (gating classifier)
+                      └─> PP-D19 (New Eng. reads config)
+PP-09 (auth harden) ──┐
+PP-11 (smoke-test)  ──┼─> PP-D15 (Providers section) <── PP-14 (legacy models), PP-D14
+PP-D14 (Settings shell) ─┬─> PP-D15, PP-D16, PP-D17, PP-D18 (Appearance)
+PP-13 (record_finding)   · independent (agent-addon)
+PP-D20 (Findings subtitle) · independent (frontend)
+```
+
+**Initial frontier (no blockers):** PP-16, PP-17, PP-11, PP-09, PP-13, PP-D14, PP-D20, PP-14.
+(PP-16, PP-11, PP-09, PP-14, PP-17 all touch `backend/app.py` → run the backend lane
+**sequentially** to avoid merge churn; PP-13 `ui_tools.py`, PP-D20 `FindingsScreen.tsx`,
+and PP-D14 shell are file-isolated and may run in parallel.)
+
+| ID | Title | Area | Status | Depends on |
+|----|-------|------|--------|------------|
+| PP-16  | App config store (`/api/config` + `config.json`) | backend | TODO | — |
+| PP-17  | Advisory command gating classifier | backend | TODO | PP-16 |
+| PP-11  | Provider smoke-test (per-provider) | backend | TODO | — |
+| PP-09  | Harden agentic CLI auth-status detection | backend | TODO | — |
+| PP-14  | Wire legacy model selections to the agent | backend | TODO | — |
+| PP-13  | Agent-side `record_finding` tool | agent-addon | TODO | — |
+| PP-D14 | Standalone Settings page shell + 4-section nav | frontend | TODO | — |
+| PP-D15 | Providers section (agentic + legacy rebuild) | frontend | TODO | PP-D14, PP-09, PP-11, PP-14 |
+| PP-D16 | Agent behavior section | frontend | TODO | PP-D14, PP-16 |
+| PP-D17 | Safety & scope section (incl. gating rules editor) | frontend | TODO | PP-D14, PP-16, PP-17 |
+| PP-D18 | Appearance section (localStorage prefs) | frontend | TODO | PP-D14 |
+| PP-D19 | New Engagement reads config defaults + rules | frontend | TODO | PP-16, PP-D16, PP-D17 |
+| PP-D20 | Findings header: run name in subtitle | frontend | TODO | — |
+
+---
+
+### PP-16 — App config store
+**Phase 5 · Status: TODO · Depends on: — · Area: backend**
+
+Add an app-level settings store, separate from `.env` (secrets) and per-run `meta.json`.
+
+- `config.json` at `RUNS_DIR.parent / "pwnpilot.config.json"` (keep path env-overridable,
+  reuse existing dir constants; never hardcode `/home/...`).
+- Pydantic model `AppConfig` with the launch-shaping **defaults** and the gating rules:
+  `control` (`none|ask|approval`, default `approval`), `backend` (`claude|codex`),
+  `model`, `effort`, `executor_max_turns`, `max_decisions`, `require_authorization`
+  (bool, default `true`), `out_of_scope` (str), `allow_rules` (list[str] globs),
+  `deny_rules` (list[str] globs).
+- `GET /api/config` → current config (defaults merged over file). `PUT /api/config` →
+  validate + persist (atomic write like `_write_findings`). Unknown keys rejected.
+- Pure helpers `_read_config()` / `_merge_config(partial)` so they unit-test without I/O
+  mocking, in the style of `_build_launch_env`.
+
+**Acceptance:** pytest covers read-when-missing (defaults), round-trip write/read,
+validation rejecting a bad `control` value. Frontend `api.ts` gains `getConfig`/`saveConfig`.
+
+### PP-17 — Advisory command gating classifier
+**Phase 5 · Status: TODO · Depends on: PP-16 · Area: backend + agent-addon**
+
+A **pure** classifier + wiring so the approval card can show a rule hint. **No auto-action.**
+
+- Pure fn `classify_command(command: str, allow: list[str], deny: list[str]) -> dict`
+  returning `{"match": "deny"|"allow"|None, "rule": <pattern or None>}`. Glob match
+  (`fnmatch`) on the full command string; **deny wins** when both match.
+- At launch, write the active rules into the run dir (e.g. `gating.json`) so the
+  agent-addon can read them without network (mirrors the `control.jsonl` pattern).
+- `agent-addon/ui_tools.py` `run_command` classifies before appending to `control.jsonl`
+  and includes `rule_hint: {match, rule}` on the entry. Behaviour is otherwise unchanged —
+  it still blocks on operator approval for every command.
+- `ControlItem` type + `/control` endpoint pass `rule_hint` through.
+
+**Acceptance:** pytest table-tests `classify_command` (deny-wins, allow-only, no-match,
+glob edge cases like `rm -rf*`). The decision logic is the security-sensitive core and
+must be directly unit-tested. No code path auto-approves or auto-denies.
+
+### PP-11 — Provider smoke-test (per-provider)
+**Phase 5 · Status: TODO (supersedes original) · Depends on: — · Area: backend**
+
+- `POST /api/providers/{name}/smoke-test` → `{ok, latency_ms, detail}`.
+- Legacy providers (`openai|anthropic|gemini|deepseek|ollama`): minimal request with the
+  stored key/base-URL; short timeout; never echo the key.
+- Agentic backends (`claude|codex`): cheap CLI invocation confirming auth + reachability
+  (reuse PP-09's real check). Per-provider, so one failure is isolated.
+
+**Acceptance:** pytest with the network/subprocess call mocked — asserts the route shape,
+timeout handling, and that keys are not returned in the response.
+
+### PP-09 — Harden agentic CLI auth-status detection
+**Phase 5 · Status: TODO · Depends on: — · Area: backend**
+
+Replace the best-effort creds-file read in `_cli_authenticated` with a real, bounded
+check (invoke the CLI's own status/whoami with a short timeout) so stale creds don't read
+as authenticated. Cache briefly to keep `/api/settings` responsive.
+
+**Acceptance:** pytest with the subprocess mocked for authed / not-authed / timeout.
+
+### PP-14 — Wire legacy model selections to the agent
+**Phase 5 · Status: TODO · Depends on: — · Area: backend**
+
+The reasoning/parsing model env vars persist but don't reach the legacy runtime. Pass the
+stored `REASONING_MODEL` / `PARSING_MODEL` into the legacy launch/chat path so a chosen
+model actually takes effect.
+
+**Acceptance:** pytest asserts the launch/chat invocation carries the configured models.
+
+### PP-13 — Agent-side `record_finding` tool
+**Phase 5 · Status: TODO · Depends on: — · Area: agent-addon**
+
+Add a `record_finding` tool to `agent-addon/ui_tools.py` `REGISTRY` so the agent captures
+findings as it works. Writes directly to `findings.jsonl` in the run dir (same file-based
+pattern as `control.jsonl`; no network). Fields mirror the backend `NewFinding` schema
+(title, severity, description, remediation, cvss, tags). Finding lands as status `open`;
+operator triages via the existing status-chip cycle. Validate severity against the
+backend's allowed set; generate the `id` the same way the backend does.
+
+**Acceptance:** a finding recorded by the tool is readable by `GET /api/runs/{id}/findings`
+and renders in the Findings screen. Unit test the write + schema validation.
+
+### PP-D14 — Standalone Settings page shell + 4-section nav
+**Phase 5 · Status: TODO · Depends on: — · Area: frontend**
+
+Rebuild `SettingsScreen` as a **standalone page** (move `/settings` out of `<Layout>` in
+`AppRoutes.tsx`, like `/new`). Own Back header (← Back, logo). Content area has a **left
+settings-nav** column (Providers / Agent behavior / Safety & scope / Appearance) matching
+the `Settings.dc.html` artboard's nav treatment; active section by client-side state.
+Each section is its own component (filled by PP-D15..D18). Keep all styling on design
+tokens in `index.css` / `screens.css`.
+
+**Acceptance:** `/settings` renders without the global sidebar; the four nav items switch
+the content region; build + lint + existing tests green.
+
+### PP-D15 — Providers section (agentic + legacy rebuild)
+**Phase 5 · Status: TODO · Depends on: PP-D14, PP-09, PP-11, PP-14 · Area: frontend**
+
+Artboard-grade rebuild of both panels (`Settings.dc.html` is the reference):
+- Mode segmented control (Agentic / Legacy) with sublabels.
+- **Agentic**: per-backend card with icon tile, `BACKEND=…` mono tag, **model selector**,
+  "Re-run login" affordance, auth-status line driven by the hardened check (PP-09), and a
+  per-card smoke-test (PP-11).
+- **Legacy**: info banner, "Session models" card (reasoning/parsing selects that take
+  effect via PP-14), **2-column provider-card grid** (OpenAI/Anthropic/Gemini/DeepSeek/
+  Ollama + "add more") with per-provider status dots, Ollama base-URL field, per-provider
+  smoke-test, and Save `.env`.
+
+**Acceptance:** matches the artboard's visual language; model selection + smoke-test are
+live (not inert); masked keys shown on load; Save writes `.env`.
+
+### PP-D16 — Agent behavior section
+**Phase 5 · Status: TODO · Depends on: PP-D14, PP-16 · Area: frontend**
+
+Editable **defaults** bound to the config store (PP-16): default control level, default
+backend, default model + effort, `executor_max_turns`, `max_decisions`. These pre-fill New
+Engagement. Absorbs the "Advanced — control level" `<details>` currently on New Engagement.
+
+**Acceptance:** edits persist via `PUT /api/config` and survive reload.
+
+### PP-D17 — Safety & scope section (incl. gating rules editor)
+**Phase 5 · Status: TODO · Depends on: PP-D14, PP-16, PP-17 · Area: frontend**
+
+Config-bound: default control level, require-authorization toggle (default on), global
+out-of-scope defaults, and the **allow/deny glob rule** editors (add/remove patterns).
+Copy makes clear the rules are **advisory** — they annotate the approval card, nothing
+auto-runs or auto-denies.
+
+**Acceptance:** rules persist via `PUT /api/config`; approval cards in a controlled run
+show the matching rule hint (deny-wins).
+
+### PP-D18 — Appearance section (localStorage prefs)
+**Phase 5 · Status: TODO · Depends on: PP-D14 · Area: frontend**
+
+`localStorage`-backed prefs only (no light theme — the palette is dark by design):
+density/compact toggle, mono font-size, reduce-motion. Applied via a root data-attribute /
+CSS, read defensively (wrap storage in try/catch).
+
+**Acceptance:** toggles take effect and persist across reload; no server call.
+
+### PP-D19 — New Engagement reads config defaults + rules
+**Phase 5 · Status: TODO · Depends on: PP-16, PP-D16, PP-D17 · Area: frontend**
+
+New Engagement pre-fills from `GET /api/config` (control, backend, model, OOS) and drops
+its own Advanced `<details>` (now in Agent behavior). Optionally show the active gating
+rules read-only as a reminder.
+
+**Acceptance:** opening New Engagement reflects the saved defaults.
+
+### PP-D20 — Findings header: run name in subtitle
+**Phase 5 · Status: TODO · Depends on: — · Area: frontend**
+
+`FindingsScreen` subtitle currently shows only `session #xxxxxx`; the artboard shows
+`{run name} · session #0427`. Fetch `runDetail` and render `{name} · session #…`.
+
+**Acceptance:** subtitle shows the engagement name followed by the session id.
+
+> **Note on the Chat "mock buttons" touch-up:** the three decorative buttons
+> (Continue / Adjust / Explain) exist only in the `Main.dc.html` artboard — they are *not*
+> rendered in the app. No removal ticket is needed; just drop the now-unused `.turn-actions`
+> CSS if it is still dead after PP-D08 (fold into PP-D15's review, not a standalone ticket).
