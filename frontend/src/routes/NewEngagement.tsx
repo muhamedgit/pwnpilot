@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, ApiError } from '../api/client'
 import type { Backend, ControlLevel } from '../api/types'
@@ -18,11 +18,33 @@ export function NewEngagement() {
   const [target, setTarget] = useState('')
   const [outOfScope, setOutOfScope] = useState('')
   const [mode, setMode] = useState<Mode>('agent')
+  // Launch-shaping defaults; seeded from saved config on mount (PP-D19), with
+  // these hardcoded values as the fallback if the config fetch fails.
   const [backend, setBackend] = useState<Backend>('claude')
   const [control, setControl] = useState<ControlLevel>('approval')
+  const [model, setModel] = useState('opus')
   const [authorized, setAuthorized] = useState(false)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
+
+  useEffect(() => {
+    let live = true
+    api
+      .getConfig()
+      .then((cfg) => {
+        if (!live) return
+        setControl(cfg.control)
+        setBackend(cfg.backend)
+        setModel(cfg.model)
+        setOutOfScope(cfg.out_of_scope)
+      })
+      .catch(() => {
+        // Keep the hardcoded defaults when config is unavailable.
+      })
+    return () => {
+      live = false
+    }
+  }, [])
 
   const canStart = authorized && target.trim().length > 0 && !busy
 
@@ -41,6 +63,7 @@ export function NewEngagement() {
         goal: name.trim() || `Engagement against ${target.trim()}`,
         out_of_scope: outOfScope.trim() || undefined,
         backend,
+        model,
         control,
         authorized,
       })
@@ -175,24 +198,6 @@ export function NewEngagement() {
                 </Link>
               </div>
             </section>
-          )}
-
-          {mode === 'agent' && (
-            <details className="ne-adv form-section">
-              <summary>Advanced — control level</summary>
-              <div className="ne-field">
-                <label htmlFor="ne-control">Control level</label>
-                <select
-                  id="ne-control"
-                  value={control}
-                  onChange={(e) => setControl(e.target.value as ControlLevel)}
-                >
-                  <option value="approval">Approval — operator approves every command</option>
-                  <option value="ask">Ask — agent asks for decisions</option>
-                  <option value="none">Autonomous — agent runs itself</option>
-                </select>
-              </div>
-            </details>
           )}
 
           {err && <div className="error-banner">{err}</div>}
