@@ -473,3 +473,32 @@ textarea.ne-input { min-height: 84px; resize: vertical; }
 @media (max-width: 560px) {
   .session-model-grid, .provider-grid, .config-grid, .rule-editors { grid-template-columns: 1fr; }
 }
+
+/* --- Appearance prefs (PP-D18): driven by root data-attributes, dark only --- */
+:root[data-mono-size="sm"] .mono,
+:root[data-mono-size="sm"] code,
+:root[data-mono-size="sm"] .cmd-line,
+:root[data-mono-size="sm"] .backend-tag { font-size: 11px; }
+:root[data-mono-size="lg"] .mono,
+:root[data-mono-size="lg"] code,
+:root[data-mono-size="lg"] .cmd-line,
+:root[data-mono-size="lg"] .backend-tag { font-size: 14px; }
+
+:root[data-density="compact"] .settings-content { padding: 20px 24px 40px; }
+:root[data-density="compact"] .settings-nav-item { min-height: 36px; }
+:root[data-density="compact"] .agentic-card,
+:root[data-density="compact"] .legacy-card,
+:root[data-density="compact"] .provider-key-card,
+:root[data-density="compact"] .rule-editor { padding: 13px; }
+:root[data-density="compact"] .safety-stack,
+:root[data-density="compact"] .agentic-cards,
+:root[data-density="compact"] .legacy-wrap { gap: 12px; }
+
+:root[data-reduce-motion="on"] *,
+:root[data-reduce-motion="on"] *::before,
+:root[data-reduce-motion="on"] *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+  scroll-behavior: auto !important;
+}

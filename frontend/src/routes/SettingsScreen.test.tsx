@@ -67,7 +67,18 @@ function mockApi(opts: {
   })
 }
 
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  vi.restoreAllMocks()
+  try {
+    localStorage.clear()
+  } catch {
+    /* ignore */
+  }
+  const el = document.documentElement
+  delete el.dataset.density
+  delete el.dataset.monoSize
+  delete el.dataset.reduceMotion
+})
 
 function renderScreen() {
   return render(
@@ -291,5 +302,62 @@ describe('Safety & scope section (PP-D17)', () => {
     const user = await openSafety()
     await user.click(screen.getByLabelText(/require authorization/i))
     await waitFor(() => expect(puts.some((p) => p.require_authorization === false)).toBe(true))
+  })
+})
+
+describe('Appearance section (PP-D18)', () => {
+  async function openAppearance() {
+    const user = userEvent.setup()
+    renderScreen()
+    await waitFor(() => expect(screen.getByText('CLI authenticated')).toBeInTheDocument())
+    await user.click(screen.getByRole('button', { name: 'Appearance' }))
+    return user
+  }
+
+  it('applies and persists compact density to the root + localStorage (no server call)', async () => {
+    mockApi({})
+    const user = await openAppearance()
+    const before = globalThis.fetch as unknown as ReturnType<typeof vi.fn>
+    const callsBefore = before.mock.calls.length
+
+    await user.click(screen.getByLabelText(/compact density/i))
+
+    expect(document.documentElement.dataset.density).toBe('compact')
+    expect(JSON.parse(localStorage.getItem('pwnpilot.appearance') as string).density).toBe(
+      'compact',
+    )
+    // No network call fired by an appearance change.
+    expect(before.mock.calls.length).toBe(callsBefore)
+  })
+
+  it('applies the chosen mono size and reduce-motion to the root', async () => {
+    mockApi({})
+    const user = await openAppearance()
+    await user.selectOptions(screen.getByLabelText(/monospace text size/i), 'lg')
+    expect(document.documentElement.dataset.monoSize).toBe('lg')
+    await user.click(screen.getByLabelText(/reduce motion/i))
+    expect(document.documentElement.dataset.reduceMotion).toBe('on')
+  })
+
+  it('restores saved prefs on load', async () => {
+    localStorage.setItem(
+      'pwnpilot.appearance',
+      JSON.stringify({ density: 'compact', monoSize: 'sm', reduceMotion: true }),
+    )
+    mockApi({})
+    await openAppearance()
+    expect((screen.getByLabelText(/compact density/i) as HTMLInputElement).checked).toBe(true)
+    expect((screen.getByLabelText(/monospace text size/i) as HTMLSelectElement).value).toBe('sm')
+    expect(document.documentElement.dataset.density).toBe('compact')
+  })
+
+  it('renders fine when storage access throws', async () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('blocked')
+    })
+    mockApi({})
+    // Should not throw while rendering/navigating.
+    await openAppearance()
+    expect(screen.getByRole('heading', { name: /appearance/i })).toBeInTheDocument()
   })
 })

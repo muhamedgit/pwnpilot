@@ -60,6 +60,42 @@ const CONTROL_OPTIONS: { v: ControlLevel; label: string }[] = [
 const BACKEND_OPTIONS: Backend[] = ['claude', 'codex']
 const EFFORT_OPTIONS = ['high', 'medium', 'low']
 
+// --- Appearance prefs (PP-D18): localStorage only, no server, no light theme ---
+type Density = 'comfortable' | 'compact'
+type MonoSize = 'sm' | 'md' | 'lg'
+type AppearancePrefs = { density: Density; monoSize: MonoSize; reduceMotion: boolean }
+const DEFAULT_PREFS: AppearancePrefs = { density: 'comfortable', monoSize: 'md', reduceMotion: false }
+const PREFS_KEY = 'pwnpilot.appearance'
+
+function loadPrefs(): AppearancePrefs {
+  try {
+    const raw = localStorage.getItem(PREFS_KEY)
+    if (raw) return { ...DEFAULT_PREFS, ...(JSON.parse(raw) as Partial<AppearancePrefs>) }
+  } catch {
+    /* storage blocked or corrupt — fall back to defaults */
+  }
+  return DEFAULT_PREFS
+}
+
+function savePrefs(p: AppearancePrefs) {
+  try {
+    localStorage.setItem(PREFS_KEY, JSON.stringify(p))
+  } catch {
+    /* storage blocked — prefs stay in-memory for this session */
+  }
+}
+
+function applyPrefs(p: AppearancePrefs) {
+  try {
+    const el = document.documentElement
+    el.dataset.density = p.density
+    el.dataset.monoSize = p.monoSize
+    el.dataset.reduceMotion = p.reduceMotion ? 'on' : 'off'
+  } catch {
+    /* no document (non-DOM env) — nothing to apply */
+  }
+}
+
 type Section = 'providers' | 'behavior' | 'safety' | 'appearance'
 type Tab = 'agentic' | 'legacy'
 type SmokeState = Record<string, SmokeTestResult | { running: true } | undefined>
@@ -86,8 +122,15 @@ export function SettingsScreen() {
   const [parsing, setParsing] = useState('')
   const [saving, setSaving] = useState(false)
   const [smoke, setSmoke] = useState<SmokeState>({})
+  const [prefs, setPrefs] = useState<AppearancePrefs>(loadPrefs)
   const [msg, setMsg] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
+
+  // Apply + persist appearance prefs whenever they change (and on first mount).
+  useEffect(() => {
+    applyPrefs(prefs)
+    savePrefs(prefs)
+  }, [prefs])
 
   useEffect(() => {
     api
@@ -219,10 +262,7 @@ export function SettingsScreen() {
             <SafetyScopeSection config={config} patchConfig={patchConfig} />
           )}
           {section === 'appearance' && (
-            <ComingSoon
-              title="Appearance"
-              note="Theme and display preferences will live here (PP-D18)."
-            />
+            <AppearanceSection prefs={prefs} setPrefs={setPrefs} />
           )}
         </div>
       </div>
@@ -230,12 +270,67 @@ export function SettingsScreen() {
   )
 }
 
-function ComingSoon({ title, note }: { title: string; note: string }) {
+function AppearanceSection({
+  prefs,
+  setPrefs,
+}: {
+  prefs: AppearancePrefs
+  setPrefs: (fn: (p: AppearancePrefs) => AppearancePrefs) => void
+}) {
   return (
-    <div className="settings-section-head">
-      <h2>{title}</h2>
-      <p className="muted">Coming soon. {note}</p>
-    </div>
+    <>
+      <div className="settings-section-head">
+        <h2>Appearance</h2>
+        <p className="muted">
+          Display preferences for this browser. Stored locally — they never leave your machine and
+          are not part of your engagement config. PwnPilot is dark by design; there is no light
+          theme.
+        </p>
+      </div>
+
+      <div className="safety-stack">
+        <label className="toggle-row">
+          <input
+            type="checkbox"
+            aria-label="Compact density"
+            checked={prefs.density === 'compact'}
+            onChange={(e) =>
+              setPrefs((p) => ({ ...p, density: e.target.checked ? 'compact' : 'comfortable' }))
+            }
+          />
+          <span>
+            <strong>Compact density</strong>
+            <span className="muted"> — tighter spacing to fit more on screen.</span>
+          </span>
+        </label>
+
+        <label className="field" style={{ maxWidth: 260 }}>
+          <span className="field-label">Monospace text size</span>
+          <select
+            aria-label="Monospace text size"
+            value={prefs.monoSize}
+            onChange={(e) => setPrefs((p) => ({ ...p, monoSize: e.target.value as MonoSize }))}
+          >
+            <option value="sm">Small</option>
+            <option value="md">Medium</option>
+            <option value="lg">Large</option>
+          </select>
+        </label>
+
+        <label className="toggle-row">
+          <input
+            type="checkbox"
+            aria-label="Reduce motion"
+            checked={prefs.reduceMotion}
+            onChange={(e) => setPrefs((p) => ({ ...p, reduceMotion: e.target.checked }))}
+          />
+          <span>
+            <strong>Reduce motion</strong>
+            <span className="muted"> — minimize transitions and animations.</span>
+          </span>
+        </label>
+      </div>
+    </>
   )
 }
 
