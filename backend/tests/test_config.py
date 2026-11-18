@@ -44,6 +44,15 @@ def test_read_config_defaults_when_missing(runs_dir):
     assert cfg["require_authorization"] is True
     assert cfg["allow_rules"] == []
     assert cfg["deny_rules"] == []
+    # noisy_rules seed with the curated IDS-noisy defaults (PP-D20)
+    assert cfg["noisy_rules"] == appmod.DEFAULT_NOISY_RULES
+    assert cfg["noisy_rules"]  # non-empty
+
+
+def test_config_accepts_stealth_control(client, runs_dir):
+    r = client.put("/api/config", json={"control": "stealth"})
+    assert r.status_code == 200, r.text
+    assert client.get("/api/config").json()["control"] == "stealth"
 
 
 # --- endpoints: round-trip + validation ------------------------------------

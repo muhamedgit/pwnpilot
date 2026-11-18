@@ -54,6 +54,7 @@ const AGENTIC_LABEL: Record<Backend, string> = {
 
 const CONTROL_OPTIONS: { v: ControlLevel; label: string }[] = [
   { v: 'approval', label: 'Approval — operator approves every command' },
+  { v: 'stealth', label: 'Stealth — autonomous, but pause on IDS-noisy commands' },
   { v: 'ask', label: 'Ask — agent asks for decisions' },
   { v: 'none', label: 'Autonomous — agent runs itself' },
 ]
@@ -463,28 +464,36 @@ function AgentBehaviorSection({
   )
 }
 
+const RULE_META: Record<'allow' | 'deny' | 'noisy', { head: string; placeholder: string }> = {
+  allow: { head: 'Allow patterns', placeholder: 'nmap -sV *' },
+  deny: { head: 'Deny patterns', placeholder: 'rm -rf *' },
+  noisy: { head: 'IDS-noisy patterns', placeholder: '*nmap *-T4*' },
+}
+
 function RuleEditor({
   kind,
   rules,
   onChange,
 }: {
-  kind: 'allow' | 'deny'
-  rules: string[]
+  kind: 'allow' | 'deny' | 'noisy'
+  rules?: string[]
   onChange: (next: string[]) => void
 }) {
   const [draft, setDraft] = useState('')
+  const meta = RULE_META[kind]
+  const items = rules ?? []
   function add() {
     const pattern = draft.trim()
-    if (!pattern || rules.includes(pattern)) return
-    onChange([...rules, pattern])
+    if (!pattern || items.includes(pattern)) return
+    onChange([...items, pattern])
     setDraft('')
   }
   return (
     <div className={`rule-editor ${kind}`}>
-      <div className="key-section-head">{kind === 'allow' ? 'Allow patterns' : 'Deny patterns'}</div>
+      <div className="key-section-head">{meta.head}</div>
       <ul className="rule-list">
-        {rules.length === 0 && <li className="rule-empty muted">No {kind} patterns yet.</li>}
-        {rules.map((r) => (
+        {items.length === 0 && <li className="rule-empty muted">No {kind} patterns yet.</li>}
+        {items.map((r) => (
           <li key={r} className="rule-item">
             <span className={`rule-dot ${kind}`} />
             <code className="rule-pattern">{r}</code>
@@ -492,7 +501,7 @@ function RuleEditor({
               type="button"
               className="rule-remove"
               aria-label={`Remove ${kind} rule ${r}`}
-              onClick={() => onChange(rules.filter((x) => x !== r))}
+              onClick={() => onChange(items.filter((x) => x !== r))}
             >
               <TrashIcon size={14} />
             </button>
@@ -503,7 +512,7 @@ function RuleEditor({
         <input
           className="key-input mono"
           aria-label={`New ${kind} pattern`}
-          placeholder={kind === 'allow' ? 'nmap -sV *' : 'rm -rf *'}
+          placeholder={meta.placeholder}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
@@ -608,6 +617,25 @@ function SafetyScopeSection({
             kind="deny"
             rules={config.deny_rules}
             onChange={(next) => patchConfig({ deny_rules: next })}
+          />
+        </div>
+
+        <div className="advisory-banner info-banner">
+          <ShieldIcon size={18} />
+          <div>
+            In <strong>Stealth</strong> control the agent runs autonomously, but any command matching
+            a pattern below (or a deny rule above) pauses for your approve/edit/deny — everything else
+            runs on its own. These are classic intrusion-detection trip-wires; edit or clear them
+            freely. This reduces obvious noise on your own lab, it does <strong>not</strong> guarantee
+            evading any particular IDS.
+          </div>
+        </div>
+
+        <div className="rule-editors">
+          <RuleEditor
+            kind="noisy"
+            rules={config.noisy_rules}
+            onChange={(next) => patchConfig({ noisy_rules: next })}
           />
         </div>
       </div>

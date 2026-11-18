@@ -73,6 +73,8 @@ export interface ControlItem {
   resolved: boolean
   decision: Decision | null
   rule_hint?: RuleHint // advisory gating hint (PP-17); never auto-acts
+  gate_reason?: 'deny' | 'noisy' | null // why stealth paused this card (PP-D20)
+  gate_rule?: string | null // the deny/noisy pattern that matched
 }
 
 export interface ControlList {
@@ -80,7 +82,7 @@ export interface ControlList {
   pending: ControlItem[]
 }
 
-export type ControlLevel = 'none' | 'ask' | 'approval'
+export type ControlLevel = 'none' | 'stealth' | 'ask' | 'approval'
 export type Backend = 'claude' | 'codex'
 
 export interface LaunchReq {
@@ -185,6 +187,7 @@ export interface AppConfig {
   out_of_scope: string
   allow_rules: string[]
   deny_rules: string[]
+  noisy_rules: string[] // IDS-noisy patterns gated in stealth control (PP-D20)
 }
 
 // --- Provider smoke-test (PP-11) ---

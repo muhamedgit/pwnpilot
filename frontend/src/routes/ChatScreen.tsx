@@ -176,6 +176,11 @@ function AgentRun({ id }: { id: string }) {
                       {pendingApproval.description ? ` — ${pendingApproval.description}` : ''}:
                     </div>
                     <TermCard command={pendingApproval.command ?? ''} />
+                    {pendingApproval.gate_reason === 'noisy' && (
+                      <div className="rule-hint rule-hint-deny">
+                        Paused — IDS-noisy pattern <code>{pendingApproval.gate_rule}</code>
+                      </div>
+                    )}
                     {pendingApproval.rule_hint?.match === 'deny' && (
                       <div className="rule-hint rule-hint-deny">
                         Flagged by deny rule <code>{pendingApproval.rule_hint.rule}</code>

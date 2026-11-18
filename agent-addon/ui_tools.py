@@ -81,20 +81,41 @@ def classify_command(command: str, allow: list[str], deny: list[str]) -> dict:
     return {"match": None, "rule": None}
 
 
-def _read_gating() -> tuple[list[str], list[str]]:
-    """Load the advisory allow/deny rules snapshotted into the run dir at launch."""
+def gate_command(command: str, allow: list[str], deny: list[str], noisy: list[str]) -> dict:
+    """Decide stealth auto-run vs. operator gate for ``command``.
+
+    Mirrors ``backend/app.py:gate_command`` LOGIC-for-LOGIC (the backend cannot be
+    imported from inside the PentestGPT package, so the pure logic is duplicated;
+    a backend parity test guards that the two agree). Keep the two in sync.
+
+    Auto-runs only when the command matches no deny AND no noisy pattern. A deny
+    or noisy match routes the command to the operator (never an auto-deny).
+    Returns ``{"autorun": bool, "reason": "deny"|"noisy"|None,
+    "rule": <pattern or None>, "hint": <classify_command result>}``.
+    """
+    hint = classify_command(command, allow, deny)
+    for pattern in deny or []:
+        if fnmatch.fnmatch(command, pattern):
+            return {"autorun": False, "reason": "deny", "rule": pattern, "hint": hint}
+    for pattern in noisy or []:
+        if fnmatch.fnmatch(command, pattern):
+            return {"autorun": False, "reason": "noisy", "rule": pattern, "hint": hint}
+    return {"autorun": True, "reason": None, "rule": None, "hint": hint}
+
+
+def _read_gating() -> tuple[list[str], list[str], list[str]]:
+    """Load the allow/deny/noisy rules snapshotted into the run dir at launch."""
     gp = _run_dir() / "gating.json"
     if not gp.exists():
-        return [], []
+        return [], [], []
     try:
         data = json.loads(gp.read_text(encoding="utf-8"))
     except Exception:
-        return [], []
-    allow = data.get("allow_rules") or []
-    deny = data.get("deny_rules") or []
-    allow = [p for p in allow if isinstance(p, str)]
-    deny = [p for p in deny if isinstance(p, str)]
-    return allow, deny
+        return [], [], []
+    allow = [p for p in (data.get("allow_rules") or []) if isinstance(p, str)]
+    deny = [p for p in (data.get("deny_rules") or []) if isinstance(p, str)]
+    noisy = [p for p in (data.get("noisy_rules") or []) if isinstance(p, str)]
+    return allow, deny, noisy
 
 
 def _read_decision(item_id: str) -> dict | None:
@@ -118,34 +139,58 @@ async def _wait(item_id: str) -> dict:
     return {"action": "deny", "note": "operator did not respond in time"}
 
 
+async def _exec_shell(command: str) -> str:
+    """Run ``command`` on the attack host and return its combined output."""
+    cwd = os.environ.get("PGPT_WORKDIR") or os.path.expanduser("~")
+    try:
+        proc = await asyncio.create_subprocess_shell(
+            command, cwd=cwd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+        )
+        out, _ = await asyncio.wait_for(proc.communicate(), timeout=1800)
+        text = out.decode("utf-8", "replace")
+        return f"$ {command}\n{text}\n[exit {proc.returncode}]"
+    except asyncio.TimeoutError:
+        return f"[TIMEOUT] command exceeded 30 min: {command}"
+    except Exception as exc:
+        return f"[ERROR] {exc}"
+
+
 @REGISTRY.tool(description="Request operator approval, then execute a shell command on the attack host. Use this for EVERY command; it blocks until the operator approves or denies.")
 async def run_command(command: str, description: str = "") -> str:
-    """Ask the operator to approve a shell command, then run it and return output."""
+    """Approve-then-run a shell command.
+
+    In ``stealth`` control, a command matching no deny and no noisy pattern runs
+    autonomously (logged as an auto-approved card for the timeline); only deny/
+    noisy matches pause for the operator. In ``approval``/``ask`` control every
+    command waits for the operator (PP-D20).
+    """
     item_id = "cmd-" + uuid.uuid4().hex[:10]
-    allow, deny = _read_gating()
-    rule_hint = classify_command(command, allow, deny)
+    allow, deny, noisy = _read_gating()
+    gate = gate_command(command, allow, deny, noisy)
+    rule_hint = gate["hint"]
+    mode = os.environ.get("PGPT_CONTROL", "").strip().lower()
+
+    # Stealth: quiet commands run without the operator in the loop.
+    if mode == "stealth" and gate["autorun"]:
+        _append({
+            "id": item_id, "type": "approval", "command": command,
+            "description": description, "ts": time.time(), "status": "auto",
+            "rule_hint": rule_hint, "gate_reason": None, "gate_rule": None,
+        })
+        return await _exec_shell(command)
+
     _append({
         "id": item_id, "type": "approval", "command": command,
         "description": description, "ts": time.time(), "status": "pending",
         "rule_hint": rule_hint,
+        "gate_reason": gate["reason"], "gate_rule": gate["rule"],
     })
     dec = await _wait(item_id)
     if dec.get("action") != "approve":
         note = dec.get("note") or "denied by operator"
         return f"[DENIED] The operator declined to run this command. Reason: {note}. Choose a different approach."
-    cwd = os.environ.get("PGPT_WORKDIR") or os.path.expanduser("~")
     edited = dec.get("command") or command  # operator may edit before approving
-    try:
-        proc = await asyncio.create_subprocess_shell(
-            edited, cwd=cwd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
-        )
-        out, _ = await asyncio.wait_for(proc.communicate(), timeout=1800)
-        text = out.decode("utf-8", "replace")
-        return f"$ {edited}\n{text}\n[exit {proc.returncode}]"
-    except asyncio.TimeoutError:
-        return f"[TIMEOUT] command exceeded 30 min: {edited}"
-    except Exception as exc:
-        return f"[ERROR] {exc}"
+    return await _exec_shell(edited)
 
 
 @REGISTRY.tool(description="Ask the human operator a question and wait for their answer. Use when you need a decision, scope clarification, credentials, or guidance.")

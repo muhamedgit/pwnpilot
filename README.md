@@ -24,6 +24,7 @@ reasoning step and command **live**, chat with an advisor, and — when you want
   | Mode | Behavior |
   |---|---|
   | **Autonomous** | the agent runs by itself (fastest) |
+  | **Stealth** | runs by itself, but pauses for approval on **IDS-noisy** commands (aggressive scans, brute-forcers, …) — quiet commands run automatically. Edit the noisy-pattern list in Settings → Safety & scope. Reduces obvious noise on your own lab; not a guarantee of evading any IDS |
   | **Ask me questions** | autonomous, but pauses to ask you when it needs a decision |
   | **Approve every command** | the agent has **no shell** of its own — every command needs your approval (you can edit it first) |
 - **💬 Chat mode** — a Claude-backed pentest advisor for commands, methodology, and reading output.

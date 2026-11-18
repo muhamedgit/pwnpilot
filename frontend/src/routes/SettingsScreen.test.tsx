@@ -29,6 +29,7 @@ const CONFIG: AppConfig = {
   out_of_scope: '10.0.0.0/8',
   allow_rules: ['nmap *'],
   deny_rules: ['rm -rf *'],
+  noisy_rules: ['*masscan*'],
 }
 
 function json(body: unknown) {

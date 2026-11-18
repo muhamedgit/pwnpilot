@@ -30,6 +30,16 @@ def test_build_launch_env_sets_control_only_when_gated():
     assert env["PGPT_CONTROL"] == "approval"
 
 
+def test_build_launch_env_sets_control_for_stealth():
+    # Stealth uses the same run_command plumbing as approval (PP-D20).
+    env = app._build_launch_env(app.LaunchReq(target="t", goal="g", control="stealth"))
+    assert env["PGPT_CONTROL"] == "stealth"
+    # Autonomous ("none") never enables the control tools.
+    assert "PGPT_CONTROL" not in app._build_launch_env(
+        app.LaunchReq(target="t", goal="g", control="none")
+    )
+
+
 def test_launch_persists_meta_and_passes_backend(client, runs_dir, monkeypatch):
     captured: dict = {}
 

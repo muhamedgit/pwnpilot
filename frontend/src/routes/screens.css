@@ -469,6 +469,7 @@ textarea.ne-input { min-height: 84px; resize: vertical; }
 .rule-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
 .rule-dot.allow { background: var(--accent); }
 .rule-dot.deny { background: var(--danger); }
+.rule-dot.noisy { background: var(--sev-high); }
 .rule-pattern { font-family: var(--font-mono); font-size: 12px; flex: 1; min-width: 0; color: var(--text); overflow-wrap: anywhere; }
 .rule-remove { min-height: 26px; padding: 0 6px; border: 0; background: transparent; color: var(--faint); border-radius: 6px; }
 .rule-remove:hover { color: var(--danger); border-color: transparent; }

@@ -16,6 +16,7 @@ const CONFIG: AppConfig = {
   out_of_scope: '10.0.0.5, do not touch prod',
   allow_rules: ['nmap *'],
   deny_rules: ['rm -rf *'],
+  noisy_rules: ['*nmap *-T4*'],
 }
 
 type FetchMock = ReturnType<typeof vi.spyOn>

@@ -26,7 +26,7 @@ from typing import Any, AsyncIterator
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse, StreamingResponse
-from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from sse_starlette.sse import EventSourceResponse
 
 import shutil
@@ -386,16 +386,45 @@ class SettingsUpdate(BaseModel):
     providers: dict[str, str] | None = None
 
 
+# Curated default "IDS-noisy" patterns (PP-D20). fnmatch globs anchored to the
+# full command string; editable/clearable by the operator in Settings. These are
+# the classic intrusion-detection trip-wires — aggressive timing, full-range or
+# mass scans, and loud brute-forcers — that the stealth control level routes to
+# the operator for approval while quiet commands run autonomously. This list is a
+# convenience starting point, NOT a guarantee of evading any particular IDS.
+DEFAULT_NOISY_RULES: list[str] = [
+    "*nmap *-A*",           # aggressive scan (OS/version/script/traceroute)
+    "*nmap *-T4*",          # fast timing template
+    "*nmap *-T5*",          # insane timing template
+    "*nmap *-p-*",          # full 65535-port sweep
+    "*nmap *--script*",     # NSE scripts (incl. vuln/brute categories)
+    "*masscan*",            # high-rate mass scanner
+    "*nikto*",              # noisy web scanner
+    "*sqlmap*",             # automated SQLi (high request volume)
+    "*hydra*",              # credential brute-force
+    "*medusa*",             # credential brute-force
+    "*gobuster*",           # directory/content brute-force
+    "*ffuf*",               # web fuzzer
+    "*dirb*",               # directory brute-force
+    "*wpscan*",             # WordPress enumeration/brute
+    "*enum4linux*",         # SMB enumeration
+    "*msfconsole*",         # Metasploit console
+]
+
+
 class AppConfig(BaseModel):
     """App-level launch defaults + advisory gating rules (PP-16).
 
-    Stored separately from .env (secrets) and per-run meta.json. Rules are
-    advisory only — they annotate approval cards, nothing auto-runs/denies.
+    Stored separately from .env (secrets) and per-run meta.json. The allow/deny
+    rules are advisory only — they annotate approval cards, nothing auto-runs or
+    auto-denies from them. ``noisy_rules`` are the exception and apply ONLY in the
+    ``stealth`` control level, where a match routes that command to the operator
+    (PP-D20); everything that matches no deny and no noisy pattern auto-runs.
     """
 
     model_config = ConfigDict(extra="forbid")
 
-    control: str = "approval"  # none | ask | approval
+    control: str = "approval"  # none | stealth | ask | approval
     backend: str = "claude"  # claude | codex
     model: str = "opus"
     effort: str = "high"
@@ -405,12 +434,13 @@ class AppConfig(BaseModel):
     out_of_scope: str = ""
     allow_rules: list[str] = []
     deny_rules: list[str] = []
+    noisy_rules: list[str] = Field(default_factory=lambda: list(DEFAULT_NOISY_RULES))
 
     @field_validator("control")
     @classmethod
     def _check_control(cls, v: str) -> str:
-        if v not in {"none", "ask", "approval"}:
-            raise ValueError("control must be one of ['approval', 'ask', 'none']")
+        if v not in {"none", "stealth", "ask", "approval"}:
+            raise ValueError("control must be one of ['approval', 'ask', 'stealth', 'none']")
         return v
 
     @field_validator("backend")
@@ -724,11 +754,40 @@ def classify_command(command: str, allow: list[str], deny: list[str]) -> dict[st
     return {"match": None, "rule": None}
 
 
+# ----------------------------- stealth gating (PP-D20) --------------------
+# Unlike classify_command (advisory hint only), gate_command decides whether a
+# command may run WITHOUT the operator in the ``stealth`` control level: it
+# auto-runs only when the command matches no deny pattern AND no noisy pattern.
+# A deny or noisy match routes the command to the operator's approval card
+# instead (never an auto-deny — the operator always decides on a gated command).
+#
+# This is a PURE function, security-sensitive, unit-tested directly, and mirrored
+# LOGIC-for-LOGIC in agent-addon/ui_tools.py (a parity test in tests/test_gating.py
+# guards that the two agree). Keep the two in sync when editing.
+def gate_command(
+    command: str, allow: list[str], deny: list[str], noisy: list[str]
+) -> dict[str, Any]:
+    """Decide stealth auto-run vs. operator gate for ``command``.
+
+    Returns ``{"autorun": bool, "reason": "deny"|"noisy"|None,
+    "rule": <pattern or None>, "hint": <classify_command result>}``.
+    """
+    hint = classify_command(command, allow, deny)
+    for pattern in deny or []:
+        if fnmatch.fnmatch(command, pattern):
+            return {"autorun": False, "reason": "deny", "rule": pattern, "hint": hint}
+    for pattern in noisy or []:
+        if fnmatch.fnmatch(command, pattern):
+            return {"autorun": False, "reason": "noisy", "rule": pattern, "hint": hint}
+    return {"autorun": True, "reason": None, "rule": None, "hint": hint}
+
+
 def _write_gating(run_id: str, cfg: dict[str, Any]) -> None:
-    """Snapshot the active advisory rules into the run dir for the agent-addon.
+    """Snapshot the active gating rules into the run dir for the agent-addon.
 
     Written at launch so ``ui_tools.py`` reads them from a file (no network),
-    mirroring the ``control.jsonl`` IPC pattern.
+    mirroring the ``control.jsonl`` IPC pattern. ``allow_rules``/``deny_rules``
+    are advisory; ``noisy_rules`` drive stealth auto-run/gate decisions.
     """
     d = RUNS_DIR / run_id
     d.mkdir(parents=True, exist_ok=True)
@@ -737,6 +796,7 @@ def _write_gating(run_id: str, cfg: dict[str, Any]) -> None:
             {
                 "allow_rules": list(cfg.get("allow_rules") or []),
                 "deny_rules": list(cfg.get("deny_rules") or []),
+                "noisy_rules": list(cfg.get("noisy_rules") or []),
             },
             ensure_ascii=False,
         ),
@@ -903,7 +963,7 @@ def _legacy_model_env(env: dict[str, str]) -> dict[str, str]:
 def _build_launch_env(req: LaunchReq, extra: dict[str, str] | None = None) -> dict[str, str]:
     """Pure: the process environment for a launch (control mode gating + overrides)."""
     env = dict(os.environ)
-    if req.control in {"approval", "ask"}:
+    if req.control in {"approval", "ask", "stealth"}:
         env["PGPT_CONTROL"] = req.control
     if extra:
         env.update(extra)
@@ -999,7 +1059,10 @@ def control_list(run_id: str) -> dict[str, Any]:
             except Exception:
                 continue
             dec = decs.get(it.get("id"))
-            it["resolved"] = dec is not None
+            # Stealth auto-run cards (status "auto") carry no operator decision but
+            # are already resolved — they ran autonomously and must never show as
+            # pending (PP-D20).
+            it["resolved"] = dec is not None or it.get("status") == "auto"
             it["decision"] = dec
             items.append(it)
     pending = [i for i in items if not i["resolved"]]

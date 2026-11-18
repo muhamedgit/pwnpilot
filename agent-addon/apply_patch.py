@@ -33,7 +33,7 @@ CONTROL_BLOCK = '''    role_sandbox = SandboxPolicy.FULL_ACCESS
     _exec_tools = None
     _exec_instr = EXECUTOR_INSTRUCTIONS
     _exec_env = dict(provider_environment)
-    if _control in {"approval", "ask"}:
+    if _control in {"approval", "ask", "stealth"}:
         _exec_tools = "pentestgpt_agent.ui_tools:REGISTRY"
         _exec_env.update(
             {
@@ -42,14 +42,26 @@ CONTROL_BLOCK = '''    role_sandbox = SandboxPolicy.FULL_ACCESS
                 "PGPT_WORKDIR": str(role_root / "executor"),
             }
         )
-        if _control == "approval":
+        if _control in {"approval", "stealth"}:
+            # Both remove the built-in shell so EVERY command is routed through
+            # run_command. In stealth the add-on auto-runs quiet commands and only
+            # pauses on deny/noisy matches; in approval the operator sees them all.
             _exec_sandbox = SandboxPolicy.READ_ONLY
-            _exec_instr = EXECUTOR_INSTRUCTIONS + (
-                "\\n\\nOPERATOR CONTROL MODE: You have NO built-in shell or file-write tools. "
-                "To run ANY command you MUST call mcp__pgpt__run_command (it requires operator "
-                "approval and returns the output). Never claim to have run something without it. "
-                "For any decision, scope question, or credentials, call mcp__pgpt__ask_human."
-            )
+            if _control == "stealth":
+                _exec_instr = EXECUTOR_INSTRUCTIONS + (
+                    "\\n\\nSTEALTH CONTROL MODE: You have NO built-in shell or file-write tools. "
+                    "To run ANY command you MUST call mcp__pgpt__run_command. Quiet commands run "
+                    "automatically; intrusion-noisy ones pause for the operator, so prefer quiet, "
+                    "low-and-slow techniques. Never claim to have run something without the tool. "
+                    "For any decision, scope question, or credentials, call mcp__pgpt__ask_human."
+                )
+            else:
+                _exec_instr = EXECUTOR_INSTRUCTIONS + (
+                    "\\n\\nOPERATOR CONTROL MODE: You have NO built-in shell or file-write tools. "
+                    "To run ANY command you MUST call mcp__pgpt__run_command (it requires operator "
+                    "approval and returns the output). Never claim to have run something without it. "
+                    "For any decision, scope question, or credentials, call mcp__pgpt__ask_human."
+                )
         else:
             _exec_instr = EXECUTOR_INSTRUCTIONS + (
                 "\\n\\nOPERATOR IN THE LOOP: For any decision, scope clarification, approval of a risky "

@@ -1301,3 +1301,47 @@ rules read-only as a reminder.
 > (Continue / Adjust / Explain) exist only in the `Main.dc.html` artboard — they are *not*
 > rendered in the app. No removal ticket is needed; just drop the now-unused `.turn-actions`
 > CSS if it is still dead after PP-D08 (fold into PP-D15's review, not a standalone ticket).
+
+---
+
+## Phase 6 — Stealth control & IDS-noisy gating
+
+| Ticket | Title | Kind | Status | Depends on |
+| --- | --- | --- | --- | --- |
+| PP-18 | `stealth` control level + IDS-noisy command gating | feature | DONE | PP-16, PP-17 |
+
+### PP-18 — `stealth` control level + IDS-noisy command gating
+**Phase 6 · Status: DONE · Depends on: PP-16, PP-17 · Area: backend + agent-addon + frontend**
+
+Adds a fourth control level, **stealth**, between *autonomous* and *approval*: the agent
+runs itself, but any command matching an **IDS-noisy** pattern (or an existing deny rule)
+pauses for operator approve/edit/deny, while everything else runs autonomously. This gives
+"run on autopilot on my own lab, but stop and ask before the loud, intrusion-detection-
+tripping actions."
+
+**Mechanism.** Stealth reuses the approval plumbing: the executor runs READ_ONLY with no
+shell, so EVERY command is routed through `mcp__pgpt__run_command`. The add-on's
+`gate_command` (pure, mirrored in `backend/app.py`, parity-tested) auto-runs a command only
+when it matches no deny **and** no noisy pattern; a match is logged and surfaced as a pending
+approval card tagged with the matched pattern. The agent cannot bypass the gate — it has no
+shell of its own.
+
+- **Config:** `AppConfig.noisy_rules` (`fnmatch` globs), seeded with a curated, editable
+  `DEFAULT_NOISY_RULES` set (aggressive nmap timing/`-A`/`-p-`/NSE, masscan, nikto, sqlmap,
+  hydra/medusa, gobuster/ffuf/dirb, wpscan, enum4linux, msfconsole). `control` gains the
+  `stealth` value. Snapshotted into `gating.json` at launch.
+- **Agent-addon:** `gate_command` + stealth branch in `run_command`; auto-run cards use
+  `status: "auto"`. `apply_patch.py` routes `stealth` through READ_ONLY + run_command with a
+  stealth-specific executor instruction (prefer quiet, low-and-slow techniques).
+- **Backend:** `_build_launch_env` sets `PGPT_CONTROL=stealth`; `control_list` treats
+  `status: "auto"` cards as resolved (never pending).
+- **Frontend:** Settings control dropdown gains **Stealth**; Safety & scope adds an editable
+  IDS-noisy pattern editor with an honesty banner; the live approval card shows
+  "Paused — IDS-noisy pattern `…`".
+
+**Honesty note:** this reduces obvious scan/brute noise and gives selective gating; it is
+**not** a guarantee of evading any particular IDS. Kept consistent with the advisory-classifier
+honesty stance (deny/allow remain advisory; only noisy patterns gate, and only in stealth).
+
+**Acceptance:** with `control: stealth`, `whoami` runs with no card wait; `nmap -T4 <t>`
+produces a pending approval card tagged with the noisy rule; parity + gate tests green.
