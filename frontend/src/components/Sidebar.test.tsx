@@ -48,3 +48,62 @@ describe('Sidebar (PP-D02)', () => {
     expect(screen.getByText('Acme web app')).toBeInTheDocument()
   })
 })
+
+const CHATS = [
+  { id: 'chat-1', title: 'Recon notes', backend: 'local', model: 'qwen2.5-coder:7b', updated: 2, messages: 4 },
+  { id: 'chat-2', title: 'Payload help', backend: 'claude', model: null, updated: 1, messages: 2 },
+]
+
+function mockRunsAndChats(runs: Partial<RunSummary>[], chats: unknown[]) {
+  return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input: RequestInfo | URL) => {
+    const url = String(input)
+    const json = (o: unknown) =>
+      new Response(JSON.stringify(o), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    if (url.includes('/chats')) return json({ chats })
+    if (url.includes('/runs')) return json({ runs })
+    return json({})
+  })
+}
+
+describe('Sidebar chats (PP-D22)', () => {
+  it('lists persisted chats with a New chat link', async () => {
+    mockRunsAndChats(RUNS, CHATS)
+    render(
+      <MemoryRouter>
+        <Sidebar />
+      </MemoryRouter>,
+    )
+    expect(screen.getByRole('link', { name: /new chat/i })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByText('Recon notes')).toBeInTheDocument())
+    expect(screen.getByText('Payload help')).toBeInTheDocument()
+  })
+
+  it('deletes a chat after confirmation', async () => {
+    mockRunsAndChats(RUNS, CHATS)
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const user = userEvent.setup()
+    render(
+      <MemoryRouter>
+        <Sidebar />
+      </MemoryRouter>,
+    )
+    await waitFor(() => expect(screen.getByText('Recon notes')).toBeInTheDocument())
+    const delButtons = screen.getAllByRole('button', { name: /delete chat/i })
+    await user.click(delButtons[0])
+    await waitFor(() => expect(screen.queryByText('Recon notes')).not.toBeInTheDocument())
+  })
+
+  it('filters chats with the search box', async () => {
+    mockRunsAndChats(RUNS, CHATS)
+    const user = userEvent.setup()
+    render(
+      <MemoryRouter>
+        <Sidebar />
+      </MemoryRouter>,
+    )
+    await waitFor(() => expect(screen.getByText('Recon notes')).toBeInTheDocument())
+    await user.type(screen.getByRole('searchbox'), 'payload')
+    expect(screen.queryByText('Recon notes')).not.toBeInTheDocument()
+    expect(screen.getByText('Payload help')).toBeInTheDocument()
+  })
+})

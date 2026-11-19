@@ -1,0 +1,236 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { api, ApiError, streamChat } from '../api/client'
+import type { ChatBackend, ChatMsg, LocalModel, LocalStatus } from '../api/types'
+import { Markdown } from '../components/Markdown'
+import { ArrowUpIcon, GlobeIcon } from '../components/icons'
+import { AutoTextarea } from './ChatScreen'
+import './screens.css'
+
+const CLAUDE_MODELS = ['opus', 'sonnet', 'haiku']
+const CODEX_MODELS = ['gpt-5-codex', 'o4-mini']
+const BACKEND_LABEL: Record<ChatBackend, string> = {
+  claude: 'Claude',
+  codex: 'Codex',
+  local: 'Local',
+}
+
+export function ChatThreadScreen() {
+  const { id } = useParams()
+  const nav = useNavigate()
+  const creating = useRef(false)
+
+  const [messages, setMessages] = useState<ChatMsg[]>([])
+  const [title, setTitle] = useState('New chat')
+  const [backend, setBackend] = useState<ChatBackend>('claude')
+  const [model, setModel] = useState('')
+  const [input, setInput] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const [localStatus, setLocalStatus] = useState<LocalStatus | null>(null)
+  const [localModels, setLocalModels] = useState<LocalModel[]>([])
+  const [lastSend, setLastSend] = useState<string | null>(null)
+  const transcriptRef = useRef<HTMLDivElement>(null)
+
+  // Local backend availability (for the picker).
+  useEffect(() => {
+    api.localStatus().then(setLocalStatus).catch(() => setLocalStatus(null))
+  }, [])
+  useEffect(() => {
+    if (backend === 'local' && localStatus?.running) {
+      api.localModels().then(setLocalModels).catch(() => setLocalModels([]))
+    }
+  }, [backend, localStatus])
+
+  // Create-on-/chat/new, then redirect to the real id.
+  useEffect(() => {
+    if (id) return
+    if (creating.current) return
+    creating.current = true
+    api
+      .getConfig()
+      .catch(() => null)
+      .then((cfg) => {
+        const be = (cfg?.backend as ChatBackend) || 'claude'
+        return api.createChat({ backend: be, model: cfg?.local_model || undefined })
+      })
+      .then((t) => nav(`/chat/${t.id}`, { replace: true }))
+      .catch((e) => setErr(e instanceof ApiError ? e.message : String(e)))
+  }, [id, nav])
+
+  // Load an existing thread.
+  const load = useCallback(() => {
+    if (!id) return
+    api
+      .chat(id)
+      .then((t) => {
+        setMessages(t.messages)
+        setTitle(t.title)
+        if (t.backend) setBackend(t.backend)
+        if (t.model) setModel(t.model)
+      })
+      .catch((e) => setErr(e instanceof ApiError ? e.message : String(e)))
+  }, [id])
+  useEffect(() => {
+    load()
+  }, [load])
+
+  useEffect(() => {
+    const el = transcriptRef.current
+    el?.scrollTo?.({ top: el.scrollHeight })
+  }, [messages, busy])
+
+  const localReady = !!localStatus?.running
+  const modelOptions =
+    backend === 'local'
+      ? localModels.map((m) => m.name)
+      : backend === 'codex'
+        ? CODEX_MODELS
+        : CLAUDE_MODELS
+
+  const send = useCallback(
+    async (text: string) => {
+      if (!id || !text.trim() || busy) return
+      setErr(null)
+      setLastSend(text)
+      const next: ChatMsg[] = [...messages, { role: 'user', content: text }]
+      setMessages([...next, { role: 'assistant', content: '' }])
+      setInput('')
+      setBusy(true)
+      try {
+        await streamChat(next, { backend, model: model || undefined, threadId: id }, (chunk) => {
+          setMessages((cur) => {
+            const copy = [...cur]
+            const last = copy[copy.length - 1]
+            copy[copy.length - 1] = { ...last, content: last.content + chunk }
+            return copy
+          })
+        })
+      } catch (e) {
+        setErr(e instanceof ApiError ? e.message : String(e))
+        // drop the empty assistant placeholder on failure
+        setMessages((cur) => (cur[cur.length - 1]?.content === '' ? cur.slice(0, -1) : cur))
+      } finally {
+        setBusy(false)
+      }
+    },
+    [id, busy, messages, backend, model],
+  )
+
+  return (
+    <div className="chat">
+      <header className="chat-top">
+        <div className="chat-top-info">
+          <div className="chat-top-title">
+            {title}
+            <span className="badge">chat</span>
+          </div>
+          <div className="chat-top-sub">conversational · authorized use only</div>
+        </div>
+        <div className="chat-top-actions">
+          <label className="chat-picker">
+            <span className="sr-only">Backend</span>
+            <select
+              value={backend}
+              onChange={(e) => {
+                setBackend(e.target.value as ChatBackend)
+                setModel('')
+              }}
+            >
+              <option value="claude">Claude</option>
+              <option value="codex">Codex</option>
+              <option value="local" disabled={!localReady}>
+                Local{localReady ? '' : ' (offline)'}
+              </option>
+            </select>
+          </label>
+          <label className="chat-picker">
+            <span className="sr-only">Model</span>
+            <select value={model} onChange={(e) => setModel(e.target.value)}>
+              <option value="">
+                {backend === 'local' && modelOptions.length === 0 ? 'no models' : 'default'}
+              </option>
+              {modelOptions.map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </select>
+          </label>
+          <span className="model-chip">
+            <GlobeIcon size={14} /> {BACKEND_LABEL[backend]}
+            {model ? ` · ${model}` : ''}
+          </span>
+        </div>
+      </header>
+
+      <div className="chat-body">
+        <div className="transcript" ref={transcriptRef}>
+          {err && (
+            <div className="error-banner">
+              {err}
+              {lastSend && (
+                <button className="btn-ghost-sm retry" type="button" onClick={() => send(lastSend)}>
+                  Retry
+                </button>
+              )}
+            </div>
+          )}
+          {backend === 'local' && !localReady && (
+            <div className="rule-hint rule-hint-deny">
+              Local backend is offline. <Link to="/settings">Set it up in Settings →</Link>
+            </div>
+          )}
+          {messages.length === 0 && !err && (
+            <p className="muted">Ask PwnPilot anything — authorized testing only.</p>
+          )}
+          {messages.map((m, i) =>
+            m.role === 'user' ? (
+              <div className="turn-user" key={i}>
+                <div className="bubble-user">{m.content}</div>
+                <span className="avatar-user">O</span>
+              </div>
+            ) : (
+              <div className="turn-assistant" key={i}>
+                <span className="avatar-agent">&gt;_</span>
+                <div className="turn-content">
+                  {m.content ? (
+                    <Markdown text={m.content} />
+                  ) : (
+                    <p className="muted thinking">…</p>
+                  )}
+                </div>
+              </div>
+            ),
+          )}
+        </div>
+      </div>
+
+      <div className="composer-wrap">
+        <div className="composer-box">
+          <label className="composer-label">
+            <span className="sr-only">Message PwnPilot</span>
+            <AutoTextarea
+              placeholder="Reply, or ask the model anything…"
+              value={input}
+              onChange={setInput}
+              onEnter={() => send(input)}
+            />
+          </label>
+          <div className="composer-right">
+            <button
+              aria-label="Send"
+              className="composer-send-btn"
+              type="button"
+              onClick={() => send(input)}
+              disabled={busy || !input.trim() || !id}
+            >
+              <ArrowUpIcon size={18} />
+            </button>
+          </div>
+        </div>
+        <p className="composer-footer">Only operate against systems you are authorized to test.</p>
+      </div>
+    </div>
+  )
+}

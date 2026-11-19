@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { api } from '../api/client'
-import type { RunSummary } from '../api/types'
-import { GearIcon, PlusIcon, SearchIcon } from './icons'
+import type { ChatThreadSummary, RunSummary } from '../api/types'
+import { GearIcon, MessageIcon, PencilIcon, PlusIcon, SearchIcon, TrashIcon } from './icons'
 
 function statusColor(s: string): string {
   if (s === 'running') return 'var(--accent)'
@@ -22,17 +22,25 @@ function runLabel(r: RunSummary): string {
 
 export function Sidebar() {
   const [runs, setRuns] = useState<RunSummary[]>([])
+  const [chats, setChats] = useState<ChatThreadSummary[]>([])
   const [err, setErr] = useState<string | null>(null)
   const [query, setQuery] = useState('')
+  const [editing, setEditing] = useState<string | null>(null)
+  const [editText, setEditText] = useState('')
   const loc = useLocation()
 
   useEffect(() => {
     let live = true
-    const load = () =>
+    const load = () => {
       api
         .runs()
         .then((r) => live && setRuns(r))
         .catch((e) => live && setErr(String(e.message || e)))
+      api
+        .chats()
+        .then((c) => live && setChats(c))
+        .catch(() => {})
+    }
     load()
     const t = setInterval(load, 5000)
     return () => {
@@ -41,16 +49,43 @@ export function Sidebar() {
     }
   }, [])
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    if (!q) return runs
-    return runs.filter((r) => runLabel(r).toLowerCase().includes(q))
-  }, [runs, query])
+  const q = query.trim().toLowerCase()
+  const filteredRuns = useMemo(
+    () => (!q ? runs : runs.filter((r) => runLabel(r).toLowerCase().includes(q))),
+    [runs, q],
+  )
+  const filteredChats = useMemo(
+    () => (!q ? chats : chats.filter((c) => (c.title || '').toLowerCase().includes(q))),
+    [chats, q],
+  )
 
-  const active = filtered.filter((r) => r.status === 'running')
-  const earlier = filtered.filter((r) => r.status !== 'running')
+  const active = filteredRuns.filter((r) => r.status === 'running')
+  const earlier = filteredRuns.filter((r) => r.status !== 'running')
 
-  const section = (title: string, list: RunSummary[]) =>
+  async function rename(id: string) {
+    const title = editText.trim()
+    setEditing(null)
+    if (!title) return
+    setChats((cur) => cur.map((c) => (c.id === id ? { ...c, title } : c)))
+    try {
+      await api.renameChat(id, title)
+    } catch {
+      api.chats().then(setChats).catch(() => {})
+    }
+  }
+
+  async function remove(id: string) {
+    if (!window.confirm('Delete this chat?')) return
+    const prev = chats
+    setChats((cur) => cur.filter((c) => c.id !== id))
+    try {
+      await api.deleteChat(id)
+    } catch {
+      setChats(prev)
+    }
+  }
+
+  const runSection = (title: string, list: RunSummary[]) =>
     list.length > 0 && (
       <div key={title}>
         <div className="sb-section-title">{title}</div>
@@ -82,13 +117,17 @@ export function Sidebar() {
         <PlusIcon size={16} />
         New engagement
       </Link>
+      <Link to="/chat/new" className="sb-new ghost">
+        <MessageIcon size={15} />
+        New chat
+      </Link>
 
       <label className="sb-search">
         <SearchIcon size={15} />
         <span className="sr-only">Search sessions</span>
         <input
           type="search"
-          placeholder="Search sessions"
+          placeholder="Search sessions & chats"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
@@ -96,12 +135,67 @@ export function Sidebar() {
 
       <div className="sb-scroll">
         {err && <div className="sb-err">{err}</div>}
-        {runs.length === 0 && !err && <div className="sb-empty">No runs yet.</div>}
-        {runs.length > 0 && filtered.length === 0 && (
-          <div className="sb-empty">No sessions match “{query}”.</div>
+        {runs.length === 0 && chats.length === 0 && !err && (
+          <div className="sb-empty">No sessions or chats yet.</div>
         )}
-        {section('Active', active)}
-        {section('Earlier', earlier)}
+        {q && filteredRuns.length === 0 && filteredChats.length === 0 && (
+          <div className="sb-empty">Nothing matches “{query}”.</div>
+        )}
+        {runSection('Active', active)}
+        {runSection('Earlier', earlier)}
+
+        {filteredChats.length > 0 && (
+          <div>
+            <div className="sb-section-title">Chats</div>
+            {filteredChats.map((c) => {
+              const to = `/chat/${c.id}`
+              const on = loc.pathname === to
+              if (editing === c.id) {
+                return (
+                  <div key={c.id} className="sb-run sb-chat-edit">
+                    <input
+                      autoFocus
+                      className="sb-rename-input"
+                      value={editText}
+                      onChange={(e) => setEditText(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') rename(c.id)
+                        if (e.key === 'Escape') setEditing(null)
+                      }}
+                      onBlur={() => rename(c.id)}
+                    />
+                  </div>
+                )
+              }
+              return (
+                <div key={c.id} className={`sb-run sb-chat${on ? ' on' : ''}`}>
+                  <Link to={to} className="sb-chat-link">
+                    <span className="sb-run-name">{c.title || 'New chat'}</span>
+                    <span className="sb-run-status">
+                      {c.backend || 'chat'}
+                      {c.model ? ` · ${c.model}` : ''} · {c.messages} msg
+                    </span>
+                  </Link>
+                  <span className="sb-chat-actions">
+                    <button
+                      type="button"
+                      aria-label="Rename chat"
+                      onClick={() => {
+                        setEditing(c.id)
+                        setEditText(c.title || '')
+                      }}
+                    >
+                      <PencilIcon size={13} />
+                    </button>
+                    <button type="button" aria-label="Delete chat" onClick={() => remove(c.id)}>
+                      <TrashIcon size={13} />
+                    </button>
+                  </span>
+                </div>
+              )
+            })}
+          </div>
+        )}
       </div>
 
       <Link to="/settings" className={`sb-foot${loc.pathname === '/settings' ? ' on' : ''}`}>

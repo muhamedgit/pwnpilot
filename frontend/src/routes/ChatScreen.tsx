@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Link, useParams, useSearchParams } from 'react-router-dom'
-import { api, ApiError, openRunStream, streamChat } from '../api/client'
-import type { ChatMsg, ControlItem, RunDetail, StreamMessage, Task } from '../api/types'
+import { Link, useParams } from 'react-router-dom'
+import { api, ApiError, openRunStream } from '../api/client'
+import type { ControlItem, RunDetail, StreamMessage, Task } from '../api/types'
 import {
   ArrowRightIcon,
   ArrowUpIcon,
@@ -18,7 +18,29 @@ import './screens.css'
 export function ChatScreen() {
   const { id } = useParams()
   if (id) return <AgentRun id={id} />
-  return <LegacyOrEmpty />
+  return <HomeEmpty />
+}
+
+function HomeEmpty() {
+  return (
+    <div className="screen screen-pad">
+      <div className="empty-state">
+        <h1>PwnPilot</h1>
+        <p className="muted">
+          Start a new engagement to launch an agent run, open a chat to talk to a model, or
+          pick a session on the left.
+        </p>
+        <div className="empty-actions">
+          <Link className="btn-link" to="/new">
+            + New engagement
+          </Link>
+          <Link className="btn-link ghost" to="/chat/new">
+            Open chat
+          </Link>
+        </div>
+      </div>
+    </div>
+  )
 }
 
 // ----------------------------- agent run -----------------------------
@@ -406,7 +428,7 @@ function TaskTreeCard({ tasks, approvalPending }: { tasks: Task[]; approvalPendi
 }
 
 // Auto-resizing textarea used by the composer.
-function AutoTextarea({
+export function AutoTextarea({
   value,
   onChange,
   onEnter,
@@ -442,116 +464,3 @@ function AutoTextarea({
   )
 }
 
-// ----------------------------- legacy chat -----------------------------
-function LegacyOrEmpty() {
-  const [params] = useSearchParams()
-  if (params.get('mode') !== 'legacy') {
-    return (
-      <div className="screen screen-pad">
-        <div className="empty-state">
-          <h1>PwnPilot</h1>
-          <p className="muted">
-            Select a session on the left, or start a new engagement to launch an agent run.
-          </p>
-          <Link className="btn-link" to="/new">
-            + New engagement
-          </Link>
-        </div>
-      </div>
-    )
-  }
-  return <LegacyChat />
-}
-
-function LegacyChat() {
-  const [messages, setMessages] = useState<ChatMsg[]>([])
-  const [input, setInput] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState<string | null>(null)
-
-  async function send() {
-    const content = input.trim()
-    if (!content || busy) return
-    const next: ChatMsg[] = [...messages, { role: 'user', content }]
-    setMessages([...next, { role: 'assistant', content: '' }])
-    setInput('')
-    setBusy(true)
-    setErr(null)
-    try {
-      await streamChat(next, undefined, (chunk) => {
-        setMessages((cur) => {
-          const copy = [...cur]
-          const last = copy[copy.length - 1]
-          copy[copy.length - 1] = { ...last, content: last.content + chunk }
-          return copy
-        })
-      })
-    } catch (e) {
-      setErr(e instanceof ApiError ? e.message : String(e))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <div className="chat">
-      <header className="chat-top">
-        <div className="chat-top-info">
-          <div className="chat-top-title">
-            Legacy chat
-            <span className="badge">conversational</span>
-          </div>
-          <div className="chat-top-sub">direct model chat · authorized use only</div>
-        </div>
-      </header>
-      <div className="chat-body">
-        <div className="transcript">
-          {err && <div className="error-banner">{err}</div>}
-          {messages.length === 0 && (
-            <p className="muted">Ask anything about your authorized engagement.</p>
-          )}
-          {messages.map((m, i) =>
-            m.role === 'user' ? (
-              <div className="turn-user" key={i}>
-                <div className="bubble-user">{m.content}</div>
-                <span className="avatar-user">O</span>
-              </div>
-            ) : (
-              <div className="turn-assistant" key={i}>
-                <span className="avatar-agent">&gt;_</span>
-                <div className="turn-content">
-                  <p className="agent-text">{m.content}</p>
-                </div>
-              </div>
-            ),
-          )}
-        </div>
-      </div>
-      <div className="composer-wrap">
-        <div className="composer-box">
-          <label className="composer-label">
-            <span className="sr-only">Message PwnPilot</span>
-            <AutoTextarea
-              placeholder="Message PwnPilot…"
-              value={input}
-              onChange={setInput}
-              onEnter={send}
-            />
-          </label>
-          <div className="composer-right">
-            <button
-              aria-label="Send"
-              className="composer-send-btn"
-              type="button"
-              onClick={send}
-              disabled={busy || !input.trim()}
-            >
-              <ArrowUpIcon size={18} />
-            </button>
-          </div>
-        </div>
-        <p className="composer-footer">Only operate against systems you are authorized to test.</p>
-      </div>
-    </div>
-  )
-}

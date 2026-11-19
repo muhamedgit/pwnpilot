@@ -59,7 +59,7 @@ export function NewEngagement() {
   async function start() {
     if (!canStart) return
     if (mode === 'legacy') {
-      nav('/?mode=legacy')
+      nav('/chat/new')
       return
     }
     setBusy(true)

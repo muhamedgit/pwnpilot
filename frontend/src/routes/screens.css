@@ -508,3 +508,47 @@ textarea.ne-input { min-height: 84px; resize: vertical; }
   transition-duration: 0.001ms !important;
   scroll-behavior: auto !important;
 }
+
+/* ----- conversational chat: picker, markdown, code blocks (PP-D21) ----- */
+.empty-actions { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+.btn-link.ghost { color: var(--text); }
+
+.chat-picker select {
+  appearance: none; background: var(--surface); color: var(--text);
+  border: 1px solid var(--border-strong); border-radius: 8px;
+  min-height: 36px; padding: 0 28px 0 10px; font-size: 13px; font-family: var(--font-mono);
+  cursor: pointer;
+}
+.chat-picker select:focus { outline: 0; border-color: var(--accent); }
+.chat-picker select option:disabled { color: var(--faint); }
+
+.thinking { font-family: var(--font-mono); letter-spacing: 2px; }
+.error-banner .retry { margin-left: 10px; }
+
+.md-body { display: flex; flex-direction: column; gap: 10px; color: var(--text-body); min-width: 0; }
+.md-p { margin: 0; line-height: 1.6; white-space: normal; }
+.md-h { margin: 4px 0 0; font-weight: 600; }
+.md-code {
+  font-family: var(--font-mono); font-size: 0.86em;
+  background: var(--surface-active); border: 1px solid var(--border-inner);
+  border-radius: 5px; padding: 1px 5px;
+}
+.code-block {
+  border: 1px solid var(--border); border-radius: 10px; overflow: hidden; margin: 2px 0;
+}
+.code-block-bar {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 6px 10px; background: #141918; border-bottom: 1px solid var(--border-inner);
+  font-family: var(--font-mono); font-size: 11px; color: var(--muted);
+}
+.code-copy {
+  display: flex; align-items: center; gap: 5px;
+  background: transparent; border: 0; color: var(--muted); cursor: pointer; font-size: 11px;
+  padding: 3px 6px; border-radius: 6px;
+}
+.code-copy:hover { background: var(--surface-active); color: var(--text); }
+.code-block-body {
+  margin: 0; padding: 12px 14px; background: #0C100F; overflow-x: auto;
+  font-family: var(--font-mono); font-size: 12.5px; line-height: 1.6; color: #B9C2BE;
+}
+.code-block-body code { white-space: pre; }

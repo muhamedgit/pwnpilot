@@ -1,14 +1,22 @@
 // Typed client for the PwnPilot backend. One place for base URL + errors.
 import type {
+  ChatBackend,
   ChatMsg,
+  ChatThread,
+  ChatThreadSummary,
   ControlList,
   Decision,
   EpisodeEvent,
   Finding,
+  Hardware,
   LaunchReq,
   LaunchResp,
+  LocalModel,
+  LocalStatus,
   AppConfig,
   NewFinding,
+  PullFrame,
+  Recommendation,
   RunDetail,
   RunSummary,
   Settings,
@@ -105,6 +113,28 @@ export const api = {
     req<SmokeTestResult>(`/providers/${encodeURIComponent(provider)}/smoke-test`, {
       method: 'POST',
     }),
+
+  // Chat threads (PP-22)
+  chats: () => req<{ chats: ChatThreadSummary[] }>('/chats').then((r) => r.chats),
+  chat: (id: string) => req<ChatThread>(`/chats/${encodeURIComponent(id)}`),
+  createChat: (body: { title?: string; backend?: ChatBackend; model?: string | null }) =>
+    req<ChatThread>('/chats', { method: 'POST', body: JSON.stringify(body) }),
+  renameChat: (id: string, title: string) =>
+    req<ChatThreadSummary>(`/chats/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ title }),
+    }),
+  deleteChat: (id: string) =>
+    req<{ ok: boolean }>(`/chats/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
+  // Local model manager (PP-20) + hardware recommendation (PP-27)
+  localStatus: () => req<LocalStatus>('/local/status'),
+  localModels: () => req<{ models: LocalModel[] }>('/local/models').then((r) => r.models),
+  deleteLocalModel: (name: string) =>
+    req<{ ok: boolean }>(`/local/models/${encodeURIComponent(name)}`, { method: 'DELETE' }),
+  localHardware: () => req<Hardware>('/local/hardware'),
+  localRecommend: (direct = false) =>
+    req<Recommendation>(`/local/recommend?direct=${direct ? 'true' : 'false'}`),
 }
 
 // --- SSE stream helper for a run's live transcript ---
@@ -144,17 +174,28 @@ export function openRunStream(id: string, h: StreamHandlers): () => void {
   return () => es.close()
 }
 
-// --- Legacy chat: POST /api/chat streams text/plain chunks ---
+// --- Chat: POST /api/chat streams text/plain chunks (PP-21) ---
+export interface ChatOptions {
+  backend?: ChatBackend
+  model?: string
+  threadId?: string
+}
+
 export async function streamChat(
   messages: ChatMsg[],
-  model: string | undefined,
+  opts: ChatOptions,
   onChunk: (text: string) => void,
   signal?: AbortSignal,
 ): Promise<void> {
   const res = await fetch(`${API_BASE}/chat`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ messages, model }),
+    body: JSON.stringify({
+      messages,
+      backend: opts.backend,
+      model: opts.model,
+      thread_id: opts.threadId,
+    }),
     signal,
   })
   if (!res.ok || !res.body) throw new ApiError(res.status, `chat failed: ${res.status}`)
@@ -166,3 +207,40 @@ export async function streamChat(
     if (value) onChunk(dec.decode(value, { stream: true }))
   }
 }
+
+// --- Model pull: POST /api/local/pull streams newline-delimited JSON frames (PP-20) ---
+export async function pullModel(
+  name: string,
+  onFrame: (frame: PullFrame) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  const res = await fetch(`${API_BASE}/local/pull`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name }),
+    signal,
+  })
+  if (!res.ok || !res.body) throw new ApiError(res.status, `pull failed: ${res.status}`)
+  const reader = res.body.getReader()
+  const dec = new TextDecoder()
+  let buf = ''
+  for (;;) {
+    const { value, done } = await reader.read()
+    if (done) break
+    buf += dec.decode(value, { stream: true })
+    const lines = buf.split('\n')
+    buf = lines.pop() ?? ''
+    for (const line of lines) {
+      const t = line.trim()
+      if (!t) continue
+      try {
+        onFrame(JSON.parse(t) as PullFrame)
+      } catch {
+        // ignore malformed frame
+      }
+    }
+  }
+}
+
+// Re-export types that screens import alongside the client.
+export type { ChatThread, ChatThreadSummary, LocalModel, LocalStatus, Hardware, Recommendation }

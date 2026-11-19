@@ -110,6 +110,84 @@ export interface ChatMsg {
   content: string
 }
 
+// --- Chat threads (PP-22) + provider router (PP-21) ---
+export type ChatBackend = 'claude' | 'codex' | 'local'
+
+export interface ChatThreadSummary {
+  id: string
+  title: string
+  backend: ChatBackend | null
+  model: string | null
+  updated: number
+  messages: number
+}
+
+export interface ChatThread {
+  id: string
+  title: string
+  backend: ChatBackend | null
+  model: string | null
+  created: number
+  updated: number
+  messages: ChatMsg[]
+}
+
+// --- Local model manager (PP-20) + hardware recommendation (PP-27) ---
+export interface LocalStatus {
+  installed: boolean
+  running: boolean
+  version: string | null
+  base_url: string
+  hint: string | null
+}
+
+export interface LocalModel {
+  name: string
+  size_bytes: number | null
+  family: string | null
+  params: string | null
+  quant: string | null
+  modified: string | null
+}
+
+export interface PullFrame {
+  status: string
+  digest?: string
+  total?: number
+  completed?: number
+  percent?: number
+  detail?: string
+}
+
+export interface GpuInfo {
+  name: string
+  vram_total_gb: number | null
+  vram_free_gb: number | null
+}
+
+export interface Hardware {
+  ram_total_gb: number | null
+  ram_free_gb: number | null
+  gpus: GpuInfo[]
+  cpu_cores: number | null
+  source: string
+}
+
+export interface ModelCandidate {
+  model: string
+  role: string
+  est_gb: number
+  fits: boolean
+  rationale: string
+}
+
+export interface Recommendation {
+  budget_gb: number
+  basis: 'vram' | 'ram'
+  recommended: string | null
+  candidates: ModelCandidate[]
+}
+
 // --- Streaming (SSE) events from /api/runs/{id}/stream ---
 export interface EpisodeEvent {
   episode: string
