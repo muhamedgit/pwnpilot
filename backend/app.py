@@ -395,6 +395,10 @@ class ChatPatch(BaseModel):
     title: str | None = None
 
 
+class PullReq(BaseModel):
+    name: str
+
+
 class NewFinding(BaseModel):
     title: str
     severity: str = "medium"  # critical | high | medium | low
@@ -1382,6 +1386,300 @@ async def _stream_local_chat(
                         yield txt.encode()
     except httpx.HTTPError as exc:
         raise RuntimeError(f"local backend unreachable: {type(exc).__name__}")
+
+
+# ----------------------------- local model manager (PP-20) -----------------------------
+# Seamless Ollama setup + download. Native Ollama /api/* (root derived from the
+# configured local_base_url by stripping a trailing /v1). All bounded, 127.0.0.1.
+_MODEL_NAME_RE = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,128}")
+
+
+def _valid_model_name(name: str) -> bool:
+    return bool(name) and _MODEL_NAME_RE.fullmatch(name) is not None
+
+
+def _ollama_root_cfg() -> str:
+    return _local_root(str(_read_config().get("local_base_url", "")))
+
+
+def _ollama_version(timeout: float) -> str | None:
+    """Ollama /api/version → version string, or None when unreachable (mock seam)."""
+    try:
+        with httpx.Client(timeout=timeout) as c:
+            r = c.get(_ollama_root_cfg() + "/api/version")
+            if r.status_code == 200:
+                return str((r.json() or {}).get("version") or "")
+    except Exception:
+        return None
+    return None
+
+
+def _ollama_tags(timeout: float) -> tuple[int, dict[str, Any] | None]:
+    """Ollama /api/tags → (status, body). (0, None) when unreachable (mock seam)."""
+    try:
+        with httpx.Client(timeout=timeout) as c:
+            r = c.get(_ollama_root_cfg() + "/api/tags")
+            return r.status_code, (r.json() if r.status_code == 200 else None)
+    except Exception:
+        return 0, None
+
+
+def _ollama_delete(name: str, timeout: float) -> int:
+    """Ollama /api/delete → status code. 0 when unreachable (mock seam)."""
+    try:
+        with httpx.Client(timeout=timeout) as c:
+            r = c.request("DELETE", _ollama_root_cfg() + "/api/delete", json={"name": name})
+            return r.status_code
+    except Exception:
+        return 0
+
+
+def _map_pull_frame(ev: dict[str, Any]) -> dict[str, Any]:
+    """Pure: map one Ollama /api/pull frame to our UI frame, deriving percent."""
+    if ev.get("error"):
+        return {"status": "error", "detail": str(ev["error"])}
+    frame: dict[str, Any] = {"status": ev.get("status", "")}
+    for k in ("digest", "total", "completed"):
+        if ev.get(k) is not None:
+            frame[k] = ev[k]
+    total = ev.get("total")
+    if total:
+        frame["percent"] = round((ev.get("completed") or 0) / total * 100, 1)
+    return frame
+
+
+async def _ollama_pull_stream(name: str) -> AsyncIterator[bytes]:
+    """Proxy Ollama /api/pull, emitting newline-delimited JSON progress frames."""
+    url = _ollama_root_cfg() + "/api/pull"
+    timeout = httpx.Timeout(connect=5.0, read=None, write=5.0, pool=5.0)
+    saw_terminal = False
+    try:
+        async with httpx.AsyncClient(timeout=timeout) as c:
+            async with c.stream("POST", url, json={"name": name, "stream": True}) as resp:
+                if resp.status_code != 200:
+                    yield (json.dumps({"status": "error", "detail": f"HTTP {resp.status_code}"}) + "\n").encode()
+                    return
+                async for line in resp.aiter_lines():
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        ev = json.loads(line)
+                    except Exception:
+                        continue
+                    frame = _map_pull_frame(ev)
+                    if frame["status"] in ("error", "success"):
+                        saw_terminal = True
+                    yield (json.dumps(frame) + "\n").encode()
+    except httpx.HTTPError as exc:
+        yield (json.dumps({"status": "error", "detail": f"unreachable: {type(exc).__name__}"}) + "\n").encode()
+        return
+    if not saw_terminal:
+        yield (json.dumps({"status": "success"}) + "\n").encode()
+
+
+def _ollama_status() -> dict[str, Any]:
+    installed = shutil.which("ollama") is not None
+    version = _ollama_version(3.0)
+    running = version is not None
+    hint: str | None = None
+    if not installed:
+        hint = "Ollama not found. Install it, e.g.: curl -fsSL https://ollama.com/install.sh | sh"
+    elif not running:
+        hint = "Ollama is installed but not reachable. Start it with: ollama serve"
+    return {
+        "installed": installed,
+        "running": running,
+        "version": version,
+        "base_url": _ollama_root_cfg(),
+        "hint": hint,
+    }
+
+
+@app.get("/api/local/status")
+def local_status() -> dict[str, Any]:
+    return _ollama_status()
+
+
+@app.get("/api/local/models")
+def local_models() -> dict[str, Any]:
+    status, data = _ollama_tags(3.0)
+    if status != 200 or data is None:
+        raise HTTPException(503, "Ollama unreachable")
+    models = []
+    for m in data.get("models") or []:
+        det = m.get("details") or {}
+        models.append({
+            "name": m.get("name"),
+            "size_bytes": m.get("size"),
+            "family": det.get("family"),
+            "params": det.get("parameter_size"),
+            "quant": det.get("quantization_level"),
+            "modified": m.get("modified_at"),
+        })
+    return {"models": models}
+
+
+@app.post("/api/local/pull")
+def local_pull(body: PullReq) -> StreamingResponse:
+    name = (body.name or "").strip()
+    if not _valid_model_name(name):
+        raise HTTPException(422, "invalid model name")
+    return StreamingResponse(_ollama_pull_stream(name), media_type="application/x-ndjson")
+
+
+@app.delete("/api/local/models/{name:path}")
+def local_delete(name: str) -> dict[str, Any]:
+    if not _valid_model_name(name):
+        raise HTTPException(422, "invalid model name")
+    status = _ollama_delete(name, 5.0)
+    if status not in (200, 204):
+        raise HTTPException(502, f"delete failed (HTTP {status})")
+    return {"ok": True}
+
+
+# ----------------------------- hardware probe + recommendation (PP-27) -----------------------------
+# Curated for pentest chat/coding; params in billions, sized as Q4_K_M.
+MODEL_CATALOG = [
+    {"model": "qwen2.5-coder:7b", "params_b": 7.6, "role": "coding"},
+    {"model": "llama3.1:8b", "params_b": 8.0, "role": "general"},
+    {"model": "dolphin-mistral:7b", "params_b": 7.2, "role": "uncensored"},
+    {"model": "qwen2.5-coder:14b", "params_b": 14.8, "role": "coding"},
+    {"model": "qwen2.5-coder:32b", "params_b": 32.5, "role": "coding"},
+    {"model": "dolphin-mixtral:8x7b", "params_b": 46.7, "role": "uncensored"},
+]
+
+
+def _est_q4_gb(params_b: float) -> float:
+    """Approximate Q4_K_M memory footprint: params × 0.65 GB + ~1 GB ctx/overhead."""
+    return round(params_b * 0.65 + 1.0, 1)
+
+
+def recommend_models(hw: dict[str, Any], *, direct: bool = False) -> dict[str, Any]:
+    """Pure: rank the catalog against a hardware budget (VRAM if any GPU, else RAM)."""
+    gpus = hw.get("gpus") or []
+    if gpus:
+        budget = max((g.get("vram_free_gb") or g.get("vram_total_gb") or 0) for g in gpus) * 0.8
+        basis = "vram"
+    else:
+        budget = (hw.get("ram_free_gb") or hw.get("ram_total_gb") or 0) * 0.8
+        basis = "ram"
+    budget = round(budget, 1)
+    candidates = []
+    for m in MODEL_CATALOG:
+        est = _est_q4_gb(m["params_b"])
+        fits = est <= budget
+        candidates.append({
+            "model": m["model"],
+            "role": m["role"],
+            "est_gb": est,
+            "fits": fits,
+            "rationale": (
+                f"~{est} GB (Q4) {'fits' if fits else 'exceeds'} your ~{budget} GB {basis} budget"
+            ),
+        })
+    fitting = [c for c in candidates if c["fits"]]
+    recommended = None
+    if fitting:
+        pool = [c for c in fitting if c["role"] == "uncensored"] if direct else fitting
+        recommended = max(pool or fitting, key=lambda c: c["est_gb"])["model"]
+    order = sorted(candidates, key=lambda c: (c["fits"], c["est_gb"]), reverse=True)
+    return {"budget_gb": budget, "basis": basis, "recommended": recommended, "candidates": order}
+
+
+def _read_meminfo() -> tuple[float | None, float | None]:
+    try:
+        kv: dict[str, str] = {}
+        for line in Path("/proc/meminfo").read_text().splitlines():
+            if ":" in line:
+                k, v = line.split(":", 1)
+                kv[k.strip()] = v.strip()
+
+        def gb(key: str) -> float | None:
+            parts = kv.get(key, "").split()
+            return round(int(parts[0]) / 1024 / 1024, 1) if parts and parts[0].isdigit() else None
+
+        return gb("MemTotal"), gb("MemAvailable")
+    except Exception:
+        return None, None
+
+
+def _probe_nvidia(timeout: float = 3.0) -> list[dict[str, Any]]:
+    try:
+        out = subprocess.run(
+            ["nvidia-smi", "--query-gpu=name,memory.total,memory.free", "--format=csv,noheader,nounits"],
+            capture_output=True, text=True, timeout=timeout,
+        )
+        if out.returncode != 0:
+            return []
+        gpus = []
+        for line in out.stdout.strip().splitlines():
+            parts = [p.strip() for p in line.split(",")]
+            if len(parts) >= 3:
+                try:
+                    gpus.append({
+                        "name": parts[0],
+                        "vram_total_gb": round(float(parts[1]) / 1024, 1),
+                        "vram_free_gb": round(float(parts[2]) / 1024, 1),
+                    })
+                except ValueError:
+                    continue
+        return gpus
+    except Exception:
+        return []
+
+
+def _probe_amd(timeout: float = 3.0) -> list[dict[str, Any]]:
+    try:
+        out = subprocess.run(
+            ["rocm-smi", "--showmeminfo", "vram", "--json"],
+            capture_output=True, text=True, timeout=timeout,
+        )
+        if out.returncode != 0:
+            return []
+        data = json.loads(out.stdout or "{}")
+        gpus = []
+        for card, info in data.items():
+            if not isinstance(info, dict):
+                continue
+            total = next((v for k, v in info.items() if "Total" in k), None)
+            used = next((v for k, v in info.items() if "Used" in k), None)
+            try:
+                tot = round(int(total) / 1024 / 1024 / 1024, 1) if total else None
+                free = round((int(total) - int(used)) / 1024 / 1024 / 1024, 1) if total and used else None
+            except (TypeError, ValueError):
+                tot = free = None
+            gpus.append({"name": card, "vram_total_gb": tot, "vram_free_gb": free})
+        return gpus
+    except Exception:
+        return []
+
+
+def _probe_hardware() -> dict[str, Any]:
+    ram_total, ram_free = _read_meminfo()
+    gpus = _probe_nvidia()
+    source = "nvidia-smi" if gpus else None
+    if not gpus:
+        amd = _probe_amd()
+        if amd:
+            gpus, source = amd, "rocm-smi"
+    return {
+        "ram_total_gb": ram_total,
+        "ram_free_gb": ram_free,
+        "gpus": gpus,
+        "cpu_cores": os.cpu_count(),
+        "source": source or "cpu",
+    }
+
+
+@app.get("/api/local/hardware")
+def local_hardware() -> dict[str, Any]:
+    return _probe_hardware()
+
+
+@app.get("/api/local/recommend")
+def local_recommend(direct: bool = False) -> dict[str, Any]:
+    return recommend_models(_probe_hardware(), direct=direct)
 
 
 # ----------------------------- chat threads (PP-22) -----------------------------
