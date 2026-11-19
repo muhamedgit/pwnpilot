@@ -6,6 +6,7 @@ import {
   ArrowLeftIcon,
   CheckSquareIcon,
   ClockIcon,
+  MessageIcon,
   ProvidersIcon,
   RefreshIcon,
   ShieldIcon,
@@ -13,6 +14,7 @@ import {
   TrashIcon,
   ZapIcon,
 } from '../components/icons'
+import { LocalModelsPanel } from '../components/LocalModels'
 import './screens.css'
 
 const PROVIDERS = ['openai', 'anthropic', 'gemini', 'deepseek', 'ollama'] as const
@@ -97,7 +99,7 @@ function applyPrefs(p: AppearancePrefs) {
   }
 }
 
-type Section = 'providers' | 'behavior' | 'safety' | 'appearance'
+type Section = 'providers' | 'behavior' | 'safety' | 'chat' | 'appearance'
 type Tab = 'agentic' | 'legacy'
 type SmokeState = Record<string, SmokeTestResult | { running: true } | undefined>
 
@@ -105,6 +107,7 @@ const SECTIONS: { id: Section; label: string; icon: typeof ProvidersIcon }[] = [
   { id: 'providers', label: 'Providers', icon: ProvidersIcon },
   { id: 'behavior', label: 'Agent behavior', icon: ClockIcon },
   { id: 'safety', label: 'Safety & scope', icon: ShieldIcon },
+  { id: 'chat', label: 'Chat', icon: MessageIcon },
   { id: 'appearance', label: 'Appearance', icon: SlidersIcon },
 ]
 
@@ -261,6 +264,9 @@ export function SettingsScreen() {
           )}
           {section === 'safety' && (
             <SafetyScopeSection config={config} patchConfig={patchConfig} />
+          )}
+          {section === 'chat' && (
+            <ChatBehaviorSection config={config} patchConfig={patchConfig} />
           )}
           {section === 'appearance' && (
             <AppearanceSection prefs={prefs} setPrefs={setPrefs} />
@@ -676,6 +682,75 @@ type ProvidersSectionProps = {
   err: string | null
 }
 
+function ChatBehaviorSection({
+  config,
+  patchConfig,
+}: {
+  config: AppConfig | null
+  patchConfig: (p: Partial<AppConfig>) => void
+}) {
+  const direct = !!config?.chat_direct_mode
+
+  return (
+    <>
+      <div className="settings-section-head">
+        <h2>Chat behavior</h2>
+        <p className="muted">
+          How the conversational chat talks to the model. These settings affect chat replies
+          only — never the agent's operator controls.
+        </p>
+      </div>
+
+      <label className="field">
+        <span className="field-label">System prompt</span>
+        <textarea
+          key={config?.chat_system_prompt ?? ''}
+          className="ne-input"
+          rows={4}
+          defaultValue={config?.chat_system_prompt ?? ''}
+          placeholder="Leave blank to use the built-in PwnPilot assistant prompt."
+          onBlur={(e) => {
+            const v = e.target.value
+            if (v !== (config?.chat_system_prompt ?? '')) patchConfig({ chat_system_prompt: v })
+          }}
+        />
+      </label>
+      <button
+        className="ghost-btn"
+        type="button"
+        disabled={!config?.chat_system_prompt}
+        onClick={() => patchConfig({ chat_system_prompt: '' })}
+      >
+        Reset to default
+      </button>
+
+      <div className="info-banner warn direct-banner">
+        <ZapIcon size={18} />
+        <div>
+          <strong>Direct mode</strong> removes the <em>model's</em> own refusals and safety
+          caveats — for the <strong>local backend only</strong>. It does <strong>not</strong>{' '}
+          relax PwnPilot's operator controls: command approval, scope rules, and the
+          authorization gate still apply.
+        </div>
+      </div>
+      <label className="toggle-row">
+        <input
+          type="checkbox"
+          checked={direct}
+          onChange={(e) => patchConfig({ chat_direct_mode: e.target.checked })}
+        />
+        <span>Enable Direct mode (local models)</span>
+      </label>
+      {direct && (
+        <p className="foot-note">
+          Has no effect on the Claude or Codex backends — those enforce their own policy and we
+          do not bypass it.
+        </p>
+      )}
+    </>
+  )
+}
+
 function ProvidersSection({
   settings,
   config,
@@ -910,6 +985,8 @@ function ProvidersSection({
           </div>
         </div>
       )}
+
+      <LocalModelsPanel config={config} patchConfig={patchConfig} smoke={smoke} runSmoke={runSmoke} />
     </>
   )
 }

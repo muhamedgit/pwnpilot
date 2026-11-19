@@ -276,6 +276,9 @@ export interface AppConfig {
   // Local OpenAI-compatible backend for chat + legacy (PP-19). Local-only, no secret.
   local_base_url: string
   local_model: string
+  // Chat behavior (PP-23). Direct mode is honored for the local backend only.
+  chat_system_prompt: string
+  chat_direct_mode: boolean
 }
 
 // --- Provider smoke-test (PP-11) ---

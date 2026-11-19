@@ -33,6 +33,8 @@ const CONFIG: AppConfig = {
   noisy_rules: ['*masscan*'],
   local_base_url: 'http://127.0.0.1:11434/v1',
   local_model: '',
+  chat_system_prompt: '',
+  chat_direct_mode: false,
 }
 
 function json(body: unknown) {
@@ -45,7 +47,8 @@ function json(body: unknown) {
 // Blanket mock: every call resolves to the Settings payload. Fine for PP-D14
 // shell tests and the agentic/legacy static rendering.
 function mockFetch(s: Settings) {
-  return vi.spyOn(globalThis, 'fetch').mockResolvedValue(json(s))
+  // fresh Response per call so multiple mounts' fetches don't reuse one body
+  return vi.spyOn(globalThis, 'fetch').mockImplementation(async () => json(s))
 }
 
 // URL-routing mock for sections that also hit /config and /smoke-test.
@@ -363,5 +366,40 @@ describe('Appearance section (PP-D18)', () => {
     // Should not throw while rendering/navigating.
     await openAppearance()
     expect(screen.getByRole('heading', { name: /appearance/i })).toBeInTheDocument()
+  })
+})
+
+describe('Chat behavior section (PP-D25)', () => {
+  async function openChat() {
+    const user = userEvent.setup()
+    renderScreen()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Chat' })).toBeInTheDocument())
+    await user.click(screen.getByRole('button', { name: 'Chat' }))
+    return user
+  }
+
+  it('shows the Direct-mode honesty banner', async () => {
+    mockApi({})
+    await openChat()
+    expect(screen.getByRole('heading', { name: /chat behavior/i })).toBeInTheDocument()
+    expect(screen.getByText(/relax PwnPilot's operator controls/i)).toBeInTheDocument()
+  })
+
+  it('persists the Direct-mode toggle via PUT /api/config', async () => {
+    const puts: unknown[] = []
+    mockApi({ onConfigPut: (b) => puts.push(b) })
+    const user = await openChat()
+    await user.click(screen.getByLabelText(/enable direct mode/i))
+    await waitFor(() => expect(puts).toContainEqual({ chat_direct_mode: true }))
+  })
+})
+
+describe('Local models panel (PP-D23)', () => {
+  it('renders the Local models card and an offline setup hint', async () => {
+    mockApi({})
+    renderScreen()
+    // Providers is default; the panel renders below the provider content.
+    await waitFor(() => expect(screen.getByRole('heading', { name: /local models/i })).toBeInTheDocument())
+    expect(screen.getByText(/OpenAI-compatible server/i)).toBeInTheDocument()
   })
 })
