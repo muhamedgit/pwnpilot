@@ -1404,25 +1404,25 @@ PP-26 (cleanup) · independent
 
 | ID | Title | Area | Status | Depends on |
 |----|-------|------|--------|------------|
-| PP-19  | OpenAI-compatible local backend abstraction | backend | TODO | — |
-| PP-20  | In-app Ollama manager API (setup + download) | backend | TODO | — |
-| PP-21  | Chat provider router (claude / codex / local) | backend | TODO | PP-19 |
-| PP-22  | Chat thread persistence store | backend | TODO | PP-21 |
-| PP-23  | Configurable chat prompt + Direct mode | backend | TODO | PP-16, PP-19 |
-| PP-25  | Legacy local-provider polish | backend | TODO | PP-19 |
-| PP-27  | Hardware probe + best-fit model recommendation | backend | TODO | PP-20 |
-| PP-D21 | Chat screen upgrade (picker, markdown, copy) | frontend | TODO | PP-21 |
-| PP-D22 | Sidebar chat threads (list/switch/rename/delete) | frontend | TODO | PP-22 |
-| PP-D23 | Settings → Local models card | frontend | TODO | PP-19, PP-20 |
-| PP-D24 | Settings → Model manager (setup, pull, recommend) | frontend | TODO | PP-20, PP-27 |
-| PP-D25 | Settings → Chat behavior (prompt + Direct mode) | frontend | TODO | PP-23 |
-| PP-D26 | Backend selector surfaced in chat + settings | frontend | TODO | PP-D21, PP-D23 |
-| PP-26  | Polish / cleanup pass | both | TODO | — |
+| PP-19  | OpenAI-compatible local backend abstraction | backend | DONE | — |
+| PP-20  | In-app Ollama manager API (setup + download) | backend | DONE | — |
+| PP-21  | Chat provider router (claude / codex / local) | backend | DONE | PP-19 |
+| PP-22  | Chat thread persistence store | backend | DONE | PP-21 |
+| PP-23  | Configurable chat prompt + Direct mode | backend | DONE | PP-16, PP-19 |
+| PP-25  | Legacy local-provider polish | backend | DONE | PP-19 |
+| PP-27  | Hardware probe + best-fit model recommendation | backend | DONE | PP-20 |
+| PP-D21 | Chat screen upgrade (picker, markdown, copy) | frontend | DONE | PP-21 |
+| PP-D22 | Sidebar chat threads (list/switch/rename/delete) | frontend | DONE | PP-22 |
+| PP-D23 | Settings → Local models card | frontend | DONE | PP-19, PP-20 |
+| PP-D24 | Settings → Model manager (setup, pull, recommend) | frontend | DONE | PP-20, PP-27 |
+| PP-D25 | Settings → Chat behavior (prompt + Direct mode) | frontend | DONE | PP-23 |
+| PP-D26 | Backend selector surfaced in chat + settings | frontend | DONE | PP-D21, PP-D23 |
+| PP-26  | Polish / cleanup pass | both | DONE | — |
 
 ---
 
 ### PP-19 — OpenAI-compatible local backend abstraction
-**Phase 7 · Status: TODO · Depends on: — · Area: backend (`backend/app.py`, `backend/tests/test_local_backend.py`)**
+**Phase 7 · Status: DONE · Depends on: — · Area: backend (`backend/app.py`, `backend/tests/test_local_backend.py`)**
 
 One backend type covering any OpenAI-compatible server (Ollama `/v1`, LM Studio,
 llama.cpp `--api`). Local ⇒ **no secret**; the base URL + model live in `AppConfig`.
@@ -1478,7 +1478,7 @@ model}` — update the TS `Settings` interface too).
 ---
 
 ### PP-20 — In-app Ollama manager API (setup + download)
-**Phase 7 · Status: TODO · Depends on: — · Area: backend (`backend/app.py`, `backend/tests/test_ollama_manager.py`)**
+**Phase 7 · Status: DONE · Depends on: — · Area: backend (`backend/app.py`, `backend/tests/test_ollama_manager.py`)**
 
 Seamless setup + download without leaving the app. Ollama only (its native `/api/*`);
 other OpenAI-compatible servers skip these (UI hides the manager when the endpoint isn't
@@ -1517,7 +1517,7 @@ DELETE /api/local/models/{name}   -> {ok: true}  (proxy of /api/delete)
 ---
 
 ### PP-21 — Chat provider router
-**Phase 7 · Status: TODO · Depends on: PP-19 · Area: backend (`backend/app.py`, `backend/tests/test_chat_router.py`)**
+**Phase 7 · Status: DONE · Depends on: PP-19 · Area: backend (`backend/app.py`, `backend/tests/test_chat_router.py`)**
 
 Generalize `/api/chat` (today `claude`-CLI-only) to route per request. Keep the response
 contract (streamed `text/plain`) so the existing `streamChat` client keeps working.
@@ -1546,7 +1546,7 @@ class ChatReq(BaseModel):
 ---
 
 ### PP-22 — Chat thread persistence store
-**Phase 7 · Status: TODO · Depends on: PP-21 · Area: backend (`backend/app.py`, `backend/tests/test_chat_threads.py`)**
+**Phase 7 · Status: DONE · Depends on: PP-21 · Area: backend (`backend/app.py`, `backend/tests/test_chat_threads.py`)**
 
 Persist chat threads to disk so history survives reload and lists in the sidebar.
 
@@ -1584,7 +1584,7 @@ behavior) — the UI always creates a thread first, but the endpoint must not re
 ---
 
 ### PP-23 — Configurable chat prompt + Direct mode
-**Phase 7 · Status: TODO · Depends on: PP-16, PP-19 · Area: backend (`backend/app.py`, `backend/tests/test_chat_prompt.py`)**
+**Phase 7 · Status: DONE · Depends on: PP-16, PP-19 · Area: backend (`backend/app.py`, `backend/tests/test_chat_prompt.py`)**
 
 Model-side refusal control, honestly scoped and **local-only**.
 
@@ -1619,7 +1619,7 @@ def _effective_chat_system(cfg: dict, backend: str) -> str:
 ---
 
 ### PP-25 — Legacy local-provider polish
-**Phase 7 · Status: TODO · Depends on: PP-19 · Area: backend (`backend/app.py`, `backend/tests/test_legacy_models.py`)**
+**Phase 7 · Status: DONE · Depends on: PP-19 · Area: backend (`backend/app.py`, `backend/tests/test_legacy_models.py`)**
 
 PentestGPT legacy already accepts OpenAI-compatible providers; make the local path a clean
 end-to-end so a chosen local base URL + model actually reach the legacy launch/chat env
@@ -1632,7 +1632,7 @@ carries the configured local base URL + model when the local backend is selected
 ---
 
 ### PP-27 — Hardware probe + best-fit model recommendation
-**Phase 7 · Status: TODO · Depends on: PP-20 · Area: backend (`backend/app.py`, `backend/tests/test_hw_recommend.py`)**
+**Phase 7 · Status: DONE · Depends on: PP-20 · Area: backend (`backend/app.py`, `backend/tests/test_hw_recommend.py`)**
 
 Detect hardware and recommend the largest local model that will run well.
 
@@ -1675,7 +1675,7 @@ Hardware probe tolerates every tool missing (mocked/monkeypatched) → partial d
 ---
 
 ### PP-D21 — Chat screen upgrade
-**Phase 7 · Status: TODO · Depends on: PP-21 · Area: frontend (`src/routes/ChatScreen.tsx`, `src/api/client.ts`, `src/api/types.ts`, `src/routes/screens.css`, `src/routes/ChatScreen.test.tsx`)**
+**Phase 7 · Status: DONE · Depends on: PP-21 · Area: frontend (`src/routes/ChatScreen.tsx`, `src/api/client.ts`, `src/api/types.ts`, `src/routes/screens.css`, `src/routes/ChatScreen.test.tsx`)**
 
 Turn the `/` chat (and a new `/chat/:id`) into a real conversational surface.
 
@@ -1721,7 +1721,7 @@ shows a retry; `build` + `lint` + `test` green, no `act()` warnings.
 ---
 
 ### PP-D22 — Sidebar chat threads
-**Phase 7 · Status: TODO · Depends on: PP-22 · Area: frontend (`src/components/Sidebar.tsx`, `src/components/Sidebar.test.tsx`, `src/index.css`)**
+**Phase 7 · Status: DONE · Depends on: PP-22 · Area: frontend (`src/components/Sidebar.tsx`, `src/components/Sidebar.test.tsx`, `src/index.css`)**
 
 Persisted chats listed in the sidebar alongside pentest runs, ChatGPT-style.
 
@@ -1744,7 +1744,7 @@ search filters chats and runs together.
 ---
 
 ### PP-D23 — Settings → Local models card
-**Phase 7 · Status: TODO · Depends on: PP-19, PP-20 · Area: frontend (`src/routes/SettingsScreen.tsx`, `src/routes/SettingsScreen.test.tsx`)**
+**Phase 7 · Status: DONE · Depends on: PP-19, PP-20 · Area: frontend (`src/routes/SettingsScreen.tsx`, `src/routes/SettingsScreen.test.tsx`)**
 
 Add a **Local models** card inside `ProvidersSection` (reuse `.agentic-card` visual
 language: head row with status dot, model row, action row).
@@ -1768,7 +1768,7 @@ smoke-test renders a result; Ollama-down path shows the setup hint, not a crash.
 ---
 
 ### PP-D24 — Settings → Model manager (setup, pull, recommend)
-**Phase 7 · Status: TODO · Depends on: PP-20, PP-27 · Area: frontend (`src/routes/SettingsScreen.tsx`, new `src/components/ModelManager.tsx`, test)**
+**Phase 7 · Status: DONE · Depends on: PP-20, PP-27 · Area: frontend (`src/routes/SettingsScreen.tsx`, new `src/components/ModelManager.tsx`, test)**
 
 The "seamless setup/download + recommendation" surface — a sub-panel of the Local models
 card (or an expandable region within Providers).
@@ -1795,7 +1795,7 @@ Progress parsing tolerates frames missing `total`.
 ---
 
 ### PP-D25 — Settings → Chat behavior
-**Phase 7 · Status: TODO · Depends on: PP-23 · Area: frontend (`src/routes/SettingsScreen.tsx`, test)**
+**Phase 7 · Status: DONE · Depends on: PP-23 · Area: frontend (`src/routes/SettingsScreen.tsx`, test)**
 
 A **new "Chat" section in the Settings left-nav** — a 5th item (Providers / Agent behavior /
 Safety & scope / Appearance / **Chat**). Add it to `type Section` and the `SECTIONS[]` array
@@ -1819,7 +1819,7 @@ restores the default.
 ---
 
 ### PP-D26 — Backend selector surfaced in chat + settings
-**Phase 7 · Status: TODO · Depends on: PP-D21, PP-D23 · Area: frontend**
+**Phase 7 · Status: DONE · Depends on: PP-D21, PP-D23 · Area: frontend**
 
 Make backend/model selection consistent: the chat picker (PP-D21), the Local models card
 (PP-D23), and the Agent-behavior defaults agree on the same option source. Local appears in
@@ -1834,7 +1834,7 @@ thread; build + lint + tests green.
 ---
 
 ### PP-26 — Polish / cleanup pass
-**Phase 7 · Status: TODO · Depends on: — · Area: both**
+**Phase 7 · Status: DONE · Depends on: — · Area: both**
 
 Carry the known loose ends to a finished state:
 - Drop dead `.turn-actions` CSS (`src/routes/screens.css:134`) — unreferenced since PP-D08.
