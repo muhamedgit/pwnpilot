@@ -16,6 +16,7 @@ const SETTINGS: Settings = {
     ollama: { set: false, masked: null },
   },
   auth: { claude: true, codex: false },
+  local: { reachable: false, base_url: 'http://127.0.0.1:11434/v1', model: '' },
 }
 
 const CONFIG: AppConfig = {
@@ -30,6 +31,8 @@ const CONFIG: AppConfig = {
   allow_rules: ['nmap *'],
   deny_rules: ['rm -rf *'],
   noisy_rules: ['*masscan*'],
+  local_base_url: 'http://127.0.0.1:11434/v1',
+  local_model: '',
 }
 
 function json(body: unknown) {

@@ -18,11 +18,13 @@ import sqlite3
 import subprocess
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 from pathlib import Path
 from typing import Any, AsyncIterator
 
+import httpx
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse, StreamingResponse
@@ -412,6 +414,33 @@ DEFAULT_NOISY_RULES: list[str] = [
 ]
 
 
+def _is_local_endpoint(url: str) -> bool:
+    """True if ``url`` is an http(s) URL on a loopback or private host (PP-19).
+
+    Guards the local-only backend from being pointed at a public server. Private
+    ranges: 127.0.0.0/8, ::1, 10/8, 172.16/12, 192.168/16, plus the ``localhost``
+    and ``*.local`` names and bare hostnames (single-label, e.g. a container name).
+    """
+    try:
+        p = urllib.parse.urlparse(url)
+    except Exception:
+        return False
+    if p.scheme not in ("http", "https") or not p.hostname:
+        return False
+    host = p.hostname.lower()
+    if host in ("localhost",) or host.endswith(".local"):
+        return True
+    try:
+        import ipaddress
+
+        ip = ipaddress.ip_address(host)
+        return ip.is_loopback or ip.is_private
+    except ValueError:
+        # Not an IP literal: allow single-label hostnames (LAN/container names),
+        # reject anything that looks like a public FQDN (has a dot).
+        return "." not in host
+
+
 class AppConfig(BaseModel):
     """App-level launch defaults + advisory gating rules (PP-16).
 
@@ -435,6 +464,10 @@ class AppConfig(BaseModel):
     allow_rules: list[str] = []
     deny_rules: list[str] = []
     noisy_rules: list[str] = Field(default_factory=lambda: list(DEFAULT_NOISY_RULES))
+    # Local OpenAI-compatible backend (Ollama / LM Studio / llama.cpp) for chat + legacy
+    # only (PP-19). Local-only: no secret, URL stored here (never hardcoded elsewhere).
+    local_base_url: str = "http://127.0.0.1:11434/v1"
+    local_model: str = ""
 
     @field_validator("control")
     @classmethod
@@ -449,6 +482,19 @@ class AppConfig(BaseModel):
         if v not in {"claude", "codex"}:
             raise ValueError("backend must be one of ['claude', 'codex']")
         return v
+
+    @field_validator("local_base_url")
+    @classmethod
+    def _check_local_base_url(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("local_base_url must not be empty")
+        if not _is_local_endpoint(v):
+            raise ValueError(
+                "local_base_url must be an http(s) URL on a loopback/private host "
+                "(this is a local-only backend; a public host is not allowed)"
+            )
+        return v.rstrip("/")
 
 
 # provider id -> .env variable holding its key/host
@@ -589,11 +635,17 @@ def _settings_payload() -> dict[str, Any]:
     for pid, var in PROVIDER_ENV.items():
         val = env.get(var, "")
         providers[pid] = {"set": bool(val), "masked": _mask(val) if val else None}
+    cfg = _read_config()
     return {
         "reasoning_model": env.get(REASONING_MODEL_ENV) or None,
         "parsing_model": env.get(PARSING_MODEL_ENV) or None,
         "providers": providers,
         "auth": {"claude": _cli_authenticated("claude"), "codex": _cli_authenticated("codex")},
+        "local": {
+            "reachable": _local_reachable(cfg),
+            "base_url": cfg.get("local_base_url", ""),
+            "model": cfg.get("local_model", ""),
+        },
     }
 
 
@@ -664,6 +716,18 @@ def _smoke_test(name: str) -> dict[str, Any]:
             "latency_ms": elapsed(),
             "detail": "authenticated" if ok else "not authenticated or CLI unreachable",
         }
+    if name == "local":  # local OpenAI-compatible backend (PP-19); no key, GET /models
+        cfg = _read_config()
+        base = str(cfg.get("local_base_url", "")).rstrip("/")
+        model = str(cfg.get("local_model", ""))
+        try:
+            status = _http_get(base + "/models", {}, _SMOKE_TIMEOUT)
+        except Exception as exc:
+            return {"ok": False, "latency_ms": None, "detail": f"unreachable: {type(exc).__name__}"}
+        if status in (200, 204):
+            tail = f" · model {model}" if model else " · no model set"
+            return {"ok": True, "latency_ms": elapsed(), "detail": f"reachable at {base}{tail}"}
+        return {"ok": False, "latency_ms": None, "detail": f"HTTP {status}"}
     env = _read_env_file()
     # non-ollama legacy providers need a key before we attempt a request
     if name != "ollama" and not env.get(PROVIDER_ENV[name], "").strip():
@@ -1175,7 +1239,7 @@ def put_settings(upd: SettingsUpdate) -> dict[str, Any]:
 # ----------------------------- provider smoke-test -----------------------------
 @app.post("/api/providers/{name}/smoke-test")
 def provider_smoke_test(name: str) -> dict[str, Any]:
-    if name not in VALID_BACKEND and name not in PROVIDER_ENV:
+    if name != "local" and name not in VALID_BACKEND and name not in PROVIDER_ENV:
         raise HTTPException(404, f"unknown provider '{name}'")
     return _smoke_test(name)
 
@@ -1194,6 +1258,92 @@ def put_config(partial: dict[str, Any]) -> dict[str, Any]:
         raise HTTPException(422, str(exc))
     _write_config(merged)
     return merged
+
+
+# --------------------- local OpenAI-compatible backend (PP-19) ---------------------
+_LOCAL_CONNECT_TIMEOUT = 5.0  # seconds; bounds the connect phase of any local call
+
+
+def _local_root(base_url: str) -> str:
+    """Ollama native API root: the OpenAI-style base with a trailing ``/v1`` stripped."""
+    b = base_url.rstrip("/")
+    return (b[:-3].rstrip("/") if b.endswith("/v1") else b) or b
+
+
+_local_reach_cache: tuple[float, bool] | None = None
+_LOCAL_REACH_TTL = 5.0  # seconds; keep /api/settings responsive
+
+
+def _local_reachable(cfg: dict[str, Any]) -> bool:
+    """Bounded, briefly-cached reachability probe (GET {base}/models) for the local backend."""
+    global _local_reach_cache
+    now = time.monotonic()
+    if _local_reach_cache and (now - _local_reach_cache[0]) < _LOCAL_REACH_TTL:
+        return _local_reach_cache[1]
+    base = str(cfg.get("local_base_url", "")).rstrip("/")
+    ok = False
+    if base:
+        try:
+            ok = _http_get(base + "/models", {}, _LOCAL_CONNECT_TIMEOUT) in (200, 204)
+        except Exception:
+            ok = False
+    _local_reach_cache = (now, ok)
+    return ok
+
+
+def _local_chat_payload(
+    messages: list[dict[str, Any]], model: str, system: str | None, stream: bool = True
+) -> dict[str, Any]:
+    """Build an OpenAI ``/v1/chat/completions`` body. Pure; prepends ``system`` when set."""
+    msgs: list[dict[str, str]] = []
+    if system:
+        msgs.append({"role": "system", "content": system})
+    for m in messages:
+        role = "assistant" if m.get("role") == "assistant" else "user"
+        msgs.append({"role": role, "content": str(m.get("content", ""))})
+    return {"model": model, "messages": msgs, "stream": stream}
+
+
+def _parse_openai_sse_line(line: str) -> str | None:
+    """Extract the text delta from one SSE line. None for role-only/keep-alive/[DONE]/garbage."""
+    line = line.strip()
+    if not line or not line.startswith("data:"):
+        return None
+    data = line[len("data:"):].strip()
+    if not data or data == "[DONE]":
+        return None
+    try:
+        obj = json.loads(data)
+        choices = obj.get("choices") or []
+        if not choices:
+            return None
+        txt = (choices[0].get("delta") or {}).get("content")
+        return txt if isinstance(txt, str) and txt else None
+    except Exception:
+        return None
+
+
+async def _stream_local_chat(
+    base_url: str, model: str, messages: list[dict[str, Any]], system: str | None
+) -> AsyncIterator[bytes]:
+    """Stream text deltas from a local OpenAI-compatible endpoint. Raises RuntimeError cleanly."""
+    if not model:
+        raise RuntimeError("no local model selected")
+    url = base_url.rstrip("/") + "/chat/completions"
+    payload = _local_chat_payload(messages, model, system, stream=True)
+    timeout = httpx.Timeout(connect=_LOCAL_CONNECT_TIMEOUT, read=None, write=5.0, pool=5.0)
+    try:
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            async with client.stream("POST", url, json=payload) as resp:
+                if resp.status_code != 200:
+                    body = (await resp.aread())[:200].decode("utf-8", "replace")
+                    raise RuntimeError(f"local backend HTTP {resp.status_code}: {body}")
+                async for line in resp.aiter_lines():
+                    txt = _parse_openai_sse_line(line)
+                    if txt:
+                        yield txt.encode()
+    except httpx.HTTPError as exc:
+        raise RuntimeError(f"local backend unreachable: {type(exc).__name__}")
 
 
 # ----------------------------- chat mode -----------------------------

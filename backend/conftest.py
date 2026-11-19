@@ -26,6 +26,7 @@ def _offline_cli_auth(monkeypatch):
     subprocess (see test_auth.py).
     """
     appmod._auth_cache.clear()
+    appmod._local_reach_cache = None  # PP-19: deterministic local reachability per test
     monkeypatch.setattr(appmod, "_probe_cli_auth", lambda name: False)
 
 

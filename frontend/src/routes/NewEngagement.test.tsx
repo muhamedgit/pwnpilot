@@ -17,6 +17,8 @@ const CONFIG: AppConfig = {
   allow_rules: ['nmap *'],
   deny_rules: ['rm -rf *'],
   noisy_rules: ['*nmap *-T4*'],
+  local_base_url: 'http://127.0.0.1:11434/v1',
+  local_model: '',
 }
 
 type FetchMock = ReturnType<typeof vi.spyOn>

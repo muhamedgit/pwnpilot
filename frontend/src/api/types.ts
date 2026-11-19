@@ -160,11 +160,18 @@ export interface AuthStatus {
   codex: boolean
 }
 
+export interface LocalBackendStatus {
+  reachable: boolean
+  base_url: string
+  model: string
+}
+
 export interface Settings {
   reasoning_model: string | null
   parsing_model: string | null
   providers: Record<string, ProviderKeyState> // openai, anthropic, gemini, deepseek, ollama
   auth: AuthStatus
+  local: LocalBackendStatus // local OpenAI-compatible backend (PP-19)
 }
 
 export interface SettingsUpdate {
@@ -188,6 +195,9 @@ export interface AppConfig {
   allow_rules: string[]
   deny_rules: string[]
   noisy_rules: string[] // IDS-noisy patterns gated in stealth control (PP-D20)
+  // Local OpenAI-compatible backend for chat + legacy (PP-19). Local-only, no secret.
+  local_base_url: string
+  local_model: string
 }
 
 // --- Provider smoke-test (PP-11) ---
