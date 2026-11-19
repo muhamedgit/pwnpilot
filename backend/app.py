@@ -12,6 +12,7 @@ import fnmatch
 import glob
 import json
 import os
+import re
 import shlex
 import signal
 import sqlite3
@@ -382,6 +383,16 @@ class ChatReq(BaseModel):
     backend: str = "claude"  # claude | codex | local (PP-21)
     model: str | None = None
     thread_id: str | None = None  # persisted by PP-22; router ignores it
+
+
+class NewChat(BaseModel):
+    title: str | None = None
+    backend: str = "claude"
+    model: str | None = None
+
+
+class ChatPatch(BaseModel):
+    title: str | None = None
 
 
 class NewFinding(BaseModel):
@@ -1373,6 +1384,161 @@ async def _stream_local_chat(
         raise RuntimeError(f"local backend unreachable: {type(exc).__name__}")
 
 
+# ----------------------------- chat threads (PP-22) -----------------------------
+def _chats_dir() -> Path:
+    """Where chat threads persist: {runs parent}/chats, or $PWNPILOT_CHATS_DIR."""
+    override = os.environ.get("PWNPILOT_CHATS_DIR")
+    return Path(override) if override else (RUNS_DIR.parent / "chats")
+
+
+def _valid_chat_id(cid: str) -> bool:
+    """Charset guard — also blocks path traversal (no dot/slash allowed)."""
+    return bool(re.fullmatch(r"[A-Za-z0-9_-]{1,64}", cid or ""))
+
+
+def _thread_path(cid: str) -> Path:
+    return _chats_dir() / f"{cid}.json"
+
+
+def _derive_title(messages: list[dict[str, Any]]) -> str:
+    for m in messages:
+        if m.get("role") == "user":
+            first = (str(m.get("content") or "")).strip().splitlines()
+            line = first[0].strip() if first else ""
+            if line:
+                return line[:60].strip()
+    return "New chat"
+
+
+def _thread_summary(obj: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": obj.get("id"),
+        "title": obj.get("title") or "New chat",
+        "backend": obj.get("backend"),
+        "model": obj.get("model"),
+        "updated": obj.get("updated", 0),
+        "messages": len(obj.get("messages", [])),
+    }
+
+
+def _read_thread(cid: str) -> dict[str, Any] | None:
+    if not _valid_chat_id(cid):
+        return None
+    p = _thread_path(cid)
+    if not p.exists():
+        return None
+    try:
+        obj = json.loads(p.read_text(encoding="utf-8"))
+        return obj if isinstance(obj, dict) else None
+    except Exception:
+        return None
+
+
+def _write_thread(obj: dict[str, Any]) -> None:
+    d = _chats_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    p = _thread_path(obj["id"])
+    tmp = p.with_name(p.name + ".tmp")
+    tmp.write_text(json.dumps(obj, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(p)
+
+
+def _list_threads() -> list[dict[str, Any]]:
+    d = _chats_dir()
+    objs: list[dict[str, Any]] = []
+    if d.exists():
+        for p in d.glob("*.json"):
+            try:
+                obj = json.loads(p.read_text(encoding="utf-8"))
+                if isinstance(obj, dict) and obj.get("id"):
+                    objs.append(obj)
+            except Exception:
+                continue
+    objs.sort(key=lambda o: o.get("updated", 0), reverse=True)
+    return [_thread_summary(o) for o in objs]
+
+
+def _sync_thread_before(tid: str, messages: list[ChatMsg], backend: str, model: str | None) -> None:
+    """Sync a thread with the client's view before streaming the next reply."""
+    th = _read_thread(tid)
+    if th is None:
+        return
+    th["messages"] = [m.model_dump() for m in messages]
+    th["backend"] = backend
+    if model:
+        th["model"] = model
+    if not str(th.get("title") or "").strip() or th.get("title") == "New chat":
+        th["title"] = _derive_title(th["messages"])
+    th["updated"] = time.time()
+    _write_thread(th)
+
+
+async def _persist_assistant(tid: str, agen: AsyncIterator[bytes]) -> AsyncIterator[bytes]:
+    """Pass through the stream, then append the assembled assistant reply to the thread."""
+    acc = bytearray()
+    async for chunk in agen:
+        acc += chunk
+        yield chunk
+    th = _read_thread(tid)
+    if th is not None:
+        th.setdefault("messages", []).append(
+            {"role": "assistant", "content": bytes(acc).decode("utf-8", "replace")}
+        )
+        th["updated"] = time.time()
+        _write_thread(th)
+
+
+@app.get("/api/chats")
+def list_chats() -> dict[str, Any]:
+    return {"chats": _list_threads()}
+
+
+@app.post("/api/chats")
+def create_chat(body: NewChat) -> dict[str, Any]:
+    now = time.time()
+    obj = {
+        "id": "chat-" + uuid.uuid4().hex[:8],
+        "title": (body.title or "").strip() or "New chat",
+        "backend": body.backend,
+        "model": body.model,
+        "created": now,
+        "updated": now,
+        "messages": [],
+    }
+    _write_thread(obj)
+    return obj
+
+
+@app.get("/api/chats/{cid}")
+def get_chat(cid: str) -> dict[str, Any]:
+    obj = _read_thread(cid)
+    if obj is None:
+        raise HTTPException(404, "chat not found")
+    return obj
+
+
+@app.patch("/api/chats/{cid}")
+def patch_chat(cid: str, patch: ChatPatch) -> dict[str, Any]:
+    obj = _read_thread(cid)
+    if obj is None:
+        raise HTTPException(404, "chat not found")
+    if patch.title is not None:
+        obj["title"] = patch.title.strip() or obj.get("title") or "New chat"
+    obj["updated"] = time.time()
+    _write_thread(obj)
+    return _thread_summary(obj)
+
+
+@app.delete("/api/chats/{cid}")
+def delete_chat(cid: str) -> dict[str, Any]:
+    if not _valid_chat_id(cid):
+        raise HTTPException(404, "chat not found")
+    p = _thread_path(cid)
+    if p.exists():
+        p.unlink()
+    return {"ok": True}
+
+
 # ----------------------------- chat mode -----------------------------
 CHAT_BACKENDS = {"claude", "codex", "local"}
 
@@ -1502,7 +1668,12 @@ async def chat(req: ChatReq) -> StreamingResponse:
         def inner() -> AsyncIterator[bytes]:
             return _stream_claude_cli(_build_chat_prompt(req.messages), req.model, system, chat_env)
 
-    # PP-22 wraps this to persist the thread when req.thread_id is set.
-    return StreamingResponse(inner(), media_type="text/plain; charset=utf-8")
+    stream = inner()
+    # PP-22: when a thread is targeted, sync it before and persist the reply after.
+    tid = req.thread_id
+    if tid and _read_thread(tid) is not None:
+        _sync_thread_before(tid, req.messages, backend, req.model)
+        stream = _persist_assistant(tid, stream)
+    return StreamingResponse(stream, media_type="text/plain; charset=utf-8")
 
 
