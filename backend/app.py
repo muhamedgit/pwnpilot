@@ -1066,6 +1066,24 @@ def _legacy_model_env(env: dict[str, str]) -> dict[str, str]:
     return out
 
 
+def _local_legacy_env(cfg: dict[str, Any]) -> dict[str, str]:
+    """Pure: OpenAI-compatible env for a configured local model (PP-25).
+
+    Emitted only when a local model is set, so a hosted-provider setup is never
+    shadowed. Explicit .env reasoning/parsing models still win (merged after).
+    """
+    model = str(cfg.get("local_model") or "").strip()
+    base = str(cfg.get("local_base_url") or "").strip()
+    if not model or not base:
+        return {}
+    return {
+        "OPENAI_BASE_URL": base,
+        "OPENAI_API_BASE": base,
+        REASONING_MODEL_ENV: model,
+        PARSING_MODEL_ENV: model,
+    }
+
+
 def _build_launch_env(req: LaunchReq, extra: dict[str, str] | None = None) -> dict[str, str]:
     """Pure: the process environment for a launch (control mode gating + overrides)."""
     env = dict(os.environ)
@@ -1087,8 +1105,10 @@ def launch(req: LaunchReq) -> dict[str, Any]:
         raise HTTPException(403, "authorization required: confirm you are authorized to test this target")
     run_id = "trial-" + uuid.uuid4().hex[:12]
     cmd = _build_launch_cmd(req, run_id)
-    # Forward the operator's stored legacy reasoning/parsing models (PP-14).
-    env = _build_launch_env(req, _legacy_model_env(_read_env_file()))
+    # Forward stored legacy models (PP-14) + local endpoint when configured (PP-25);
+    # explicit .env models win over the local default.
+    legacy_extra = {**_local_legacy_env(_read_config()), **_legacy_model_env(_read_env_file())}
+    env = _build_launch_env(req, legacy_extra)
     # Persist engagement meta so the UI and report can read it back.
     _write_meta(run_id, {
         "name": req.name,
@@ -1944,8 +1964,9 @@ async def chat(req: ChatReq) -> StreamingResponse:
 
     cfg = _read_config()
     system = _effective_chat_system(cfg, backend)
-    # Forward the operator's stored legacy reasoning/parsing models (PP-14).
+    # Forward stored legacy models (PP-14) + local endpoint when configured (PP-25).
     chat_env = dict(os.environ)
+    chat_env.update(_local_legacy_env(cfg))
     chat_env.update(_legacy_model_env(_read_env_file()))
 
     if backend == "local":

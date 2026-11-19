@@ -131,7 +131,6 @@
 .task-note.approval { color: var(--warn); }
 
 /* -- action buttons (PP-D07) -- */
-.turn-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .btn-primary-sm {
   min-height: 38px; padding: 0 14px; border-radius: 8px;
   background: var(--accent); color: var(--accent-on); border: 0; font-weight: 600;

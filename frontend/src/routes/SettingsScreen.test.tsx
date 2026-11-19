@@ -96,18 +96,20 @@ function renderScreen() {
 }
 
 describe('SettingsScreen (PP-D14)', () => {
-  it('is a standalone page with a Back header and PwnPilot logo', () => {
+  it('is a standalone page with a Back header and PwnPilot logo', async () => {
     mockFetch(SETTINGS)
     renderScreen()
     expect(screen.getByRole('link', { name: /back/i })).toBeInTheDocument()
     expect(screen.getByText('PwnPilot')).toBeInTheDocument()
+    // let async settings/config/local loads settle to avoid act() warnings
+    await screen.findByRole('heading', { name: /local models/i })
   })
 
-  it('shows the four settings-nav sections with Providers active by default', () => {
+  it('shows the four settings-nav sections with Providers active by default', async () => {
     mockFetch(SETTINGS)
     renderScreen()
     const nav = screen.getByRole('navigation', { name: /settings sections/i })
-    for (const label of ['Providers', 'Agent behavior', 'Safety & scope', 'Appearance']) {
+    for (const label of ['Providers', 'Agent behavior', 'Safety & scope', 'Chat', 'Appearance']) {
       expect(screen.getByRole('button', { name: label })).toBeInTheDocument()
     }
     expect(screen.getByRole('button', { name: 'Providers' })).toHaveAttribute(
@@ -115,6 +117,7 @@ describe('SettingsScreen (PP-D14)', () => {
       'page',
     )
     expect(nav).toBeInTheDocument()
+    await screen.findByRole('heading', { name: /local models/i })
   })
 
   it('preserves the Providers logic: agentic auth status and legacy masked keys', async () => {

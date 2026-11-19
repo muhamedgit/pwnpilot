@@ -95,3 +95,26 @@ def test_chat_invocation_carries_configured_models(client, env_file, monkeypatch
     _ = r.text  # drain the stream so gen() runs
     assert captured["env"]["PGPT_REASONING_MODEL"] == "rmodel"
     assert captured["env"]["PGPT_PARSING_MODEL"] == "pmodel"
+
+
+# --- PP-25: local backend env for the legacy runtime ----------------------
+def test_local_legacy_env_emits_openai_base_and_model():
+    cfg = {"local_base_url": "http://127.0.0.1:11434/v1", "local_model": "qwen2.5-coder:7b"}
+    out = appmod._local_legacy_env(cfg)
+    assert out["OPENAI_BASE_URL"] == "http://127.0.0.1:11434/v1"
+    assert out["OPENAI_API_BASE"] == "http://127.0.0.1:11434/v1"
+    assert out[appmod.REASONING_MODEL_ENV] == "qwen2.5-coder:7b"
+    assert out[appmod.PARSING_MODEL_ENV] == "qwen2.5-coder:7b"
+
+
+def test_local_legacy_env_empty_without_model():
+    assert appmod._local_legacy_env({"local_base_url": "http://127.0.0.1:11434/v1", "local_model": ""}) == {}
+
+
+def test_explicit_env_models_win_over_local_default():
+    # Mirrors the chat/launch merge order: local first, explicit .env second.
+    cfg = {"local_base_url": "http://127.0.0.1:11434/v1", "local_model": "local-m"}
+    env = {appmod.REASONING_MODEL_ENV: "gpt-4o"}
+    merged = {**appmod._local_legacy_env(cfg), **appmod._legacy_model_env(env)}
+    assert merged[appmod.REASONING_MODEL_ENV] == "gpt-4o"  # explicit wins
+    assert merged["OPENAI_BASE_URL"] == "http://127.0.0.1:11434/v1"  # base still present

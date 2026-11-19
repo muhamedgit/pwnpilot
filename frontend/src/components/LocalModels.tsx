@@ -34,13 +34,20 @@ export function LocalModelsPanel({ config, patchConfig, smoke, runSmoke }: Props
   const [pullName, setPullName] = useState('')
   const [err, setErr] = useState<string | null>(null)
   const abortRef = useRef<AbortController | null>(null)
+  const alive = useRef(true)
+  useEffect(() => {
+    alive.current = true
+    return () => {
+      alive.current = false
+    }
+  }, [])
 
   const refreshModels = useCallback(() => {
-    api.localModels().then((m) => setModels(m ?? [])).catch(() => setModels([]))
+    api.localModels().then((m) => alive.current && setModels(m ?? [])).catch(() => alive.current && setModels([]))
   }, [])
 
   const loadStatus = useCallback(() => {
-    api.localStatus().then(setStatus).catch(() => setStatus(null))
+    api.localStatus().then((s) => alive.current && setStatus(s)).catch(() => alive.current && setStatus(null))
   }, [])
 
   useEffect(() => {
@@ -51,11 +58,11 @@ export function LocalModelsPanel({ config, patchConfig, smoke, runSmoke }: Props
   useEffect(() => {
     if (!status?.running) return
     refreshModels()
-    api.localHardware().then(setHw).catch(() => setHw(null))
+    api.localHardware().then((h) => alive.current && setHw(h)).catch(() => alive.current && setHw(null))
     api
       .localRecommend(!!config?.chat_direct_mode)
-      .then(setRec)
-      .catch(() => setRec(null))
+      .then((r) => alive.current && setRec(r))
+      .catch(() => alive.current && setRec(null))
   }, [status?.running, config?.chat_direct_mode, refreshModels])
 
   async function startPull(name: string) {

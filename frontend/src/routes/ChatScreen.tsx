@@ -17,7 +17,8 @@ import './screens.css'
 
 export function ChatScreen() {
   const { id } = useParams()
-  if (id) return <AgentRun id={id} />
+  // key by id so a new run remounts with fresh state (no reset-in-effect needed)
+  if (id) return <AgentRun key={id} id={id} />
   return <HomeEmpty />
 }
 
@@ -73,7 +74,6 @@ function AgentRun({ id }: { id: string }) {
   }, [id])
 
   useEffect(() => {
-    setEvents([])
     loadDetail()
     loadControl()
     loadFindings()

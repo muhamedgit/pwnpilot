@@ -137,20 +137,25 @@ export function SettingsScreen() {
   }, [prefs])
 
   useEffect(() => {
+    let alive = true
     api
       .settings()
       .then((s) => {
+        if (!alive) return
         setSettings(s)
         setReasoning(s.reasoning_model ?? '')
         setParsing(s.parsing_model ?? '')
       })
-      .catch((e) => setErr(e instanceof ApiError ? e.message : String(e)))
+      .catch((e) => alive && setErr(e instanceof ApiError ? e.message : String(e)))
     api
       .getConfig()
-      .then(setConfig)
+      .then((c) => alive && setConfig(c))
       .catch(() => {
         /* config store optional for the Providers view */
       })
+    return () => {
+      alive = false
+    }
   }, [])
 
   async function patchConfig(partial: Partial<AppConfig>) {
@@ -968,9 +973,10 @@ function ProvidersSection({
                 </div>
               )
             })}
-            <button className="provider-add" disabled title="More providers coming soon">
-              Grok · Qwen · Kimi
-            </button>
+            <p className="provider-add-note foot-note">
+              Need Grok, Qwen, Kimi or another model? Run it locally via the{' '}
+              <strong>Local models</strong> panel below (any OpenAI-compatible server).
+            </p>
           </div>
 
           <p className="foot-note">
