@@ -27,7 +27,15 @@ reasoning step and command **live**, chat with an advisor, and — when you want
   | **Stealth** | runs by itself, but pauses for approval on **IDS-noisy** commands (aggressive scans, brute-forcers, …) — quiet commands run automatically. Edit the noisy-pattern list in Settings → Safety & scope. Reduces obvious noise on your own lab; not a guarantee of evading any IDS |
   | **Ask me questions** | autonomous, but pauses to ask you when it needs a decision |
   | **Approve every command** | the agent has **no shell** of its own — every command needs your approval (you can edit it first) |
-- **💬 Chat mode** — a Claude-backed pentest advisor for commands, methodology, and reading output.
+- **💬 Chat** — a ChatGPT-style pentest advisor for commands, methodology, and reading output.
+  Pick the backend per conversation (**Claude**, **Codex**, or a **local model**), replies render
+  as markdown with copy-able code blocks, and **threads are saved** in the sidebar (rename/delete).
+- **🖧 Local models** — run an OpenAI-compatible server (**Ollama / LM Studio / llama.cpp**) for
+  chat with **no API key, nothing leaving the box**. Settings → Providers → *Local models* detects
+  Ollama, **recommends a model for your hardware** (RAM/VRAM-aware), and **pulls it in-app** with a
+  live progress bar. An optional **Direct mode** (Settings → *Chat*) uses a permissive prompt so a
+  local model answers authorized-lab questions directly — it changes only the *model's* wording and
+  **never** relaxes PwnPilot's operator controls (approval, scope, authorization gate).
 
 PwnPilot does **not** fork or redistribute PentestGPT. It ships a small overlay that is
 applied to *your own* PentestGPT checkout at install time (one new module + a tiny, reversible
@@ -49,7 +57,9 @@ Browser ──SSH tunnel──▶ Vite/React (5173) ──/api proxy──▶ Fa
 - A **PentestGPT** checkout (`git clone https://github.com/GreyDGL/PentestGPT.git`)
 - **Python 3.11+**, **Node 18+**
 - **[uv](https://astral.sh/uv)** (PentestGPT's agent runner)
-- The **`claude` CLI**, installed and authenticated (the agent backend + chat use it)
+- The **`claude` CLI**, installed and authenticated (the default agent backend + chat)
+- *Optional:* **[Ollama](https://ollama.com)** (or any OpenAI-compatible server) to run **local
+  models** for chat — install it and PwnPilot can pull a hardware-matched model for you
 - A Linux pentest host with your tools (Kali recommended)
 
 ## Install

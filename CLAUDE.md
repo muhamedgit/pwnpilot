@@ -15,18 +15,30 @@ A human-in-the-loop web **control panel for [PentestGPT](https://github.com/Grey
 agentic mode**. It is an *add-on/overlay* — it does not fork or redistribute PentestGPT.
 
 - **backend/** — FastAPI (`app.py`, port 8800). Reads `PENTESTGPT_DIR/pentestgpt_agent/runs/*`
-  (`state.sqlite3` + `traces/*/events.jsonl`); launches `pentestgpt-agent`; chat via the `claude` CLI.
-- **frontend/** — Vite + React (port 5173, proxies `/api` → 8800). ChatGPT-style: sidebar, start
-  form, live pentest view, chat view.
+  (`state.sqlite3` + `traces/*/events.jsonl`); launches `pentestgpt-agent`. Chat (`/api/chat`)
+  routes per request to the `claude` CLI, `codex` CLI, or a **local OpenAI-compatible endpoint**
+  (`claude|codex|local`); chat threads persist under `{runs parent}/chats`. An in-app **Ollama
+  manager** (`/api/local/*`) handles status/pull/delete + hardware-aware model recommendation.
+- **frontend/** — Vite + React (port 5173, proxies `/api` → 8800). ChatGPT-style: sidebar (runs +
+  saved chats), start form, live pentest view, and a provider-selectable chat (`/chat/:id`).
 - **agent-addon/** — `ui_tools.py` (gated `run_command` / `ask_human`) + `apply_patch.py`
   (idempotent, reversible overlay that enables control mode in PentestGPT's `trial.py` via `PGPT_CONTROL`).
 - **setup.sh / run.sh** — install & start. Docs: `README.md`, `DISCLAIMER.md`, `docs/MANUAL_PATCH.md`.
 
 ## Control levels (PGPT_CONTROL)
 - *autonomous* (none) — agent runs itself.
+- *stealth* — runs itself, but commands matching an IDS-noisy pattern (or a deny rule) route to
+  the operator for approval; quiet commands auto-run (`status: "auto"`). Reuses the approval
+  plumbing (executor READ_ONLY, no shell). Not a guarantee of evading any IDS.
 - *ask* — autonomous but calls `mcp__pgpt__ask_human` for decisions.
 - *approval* — executor runs READ_ONLY with no shell; every command goes through
   `mcp__pgpt__run_command`, approved/edited/denied by the operator in the UI.
+
+## Chat & local models (not the agent)
+- Chat is separate from the agent and never touches operator controls. `AppConfig` holds
+  `local_base_url`/`local_model` (local-only validated) and `chat_system_prompt`/`chat_direct_mode`.
+- **Direct mode** is model-side only and honored **only** for the `local` backend — it changes the
+  model's wording, never the approval/scope/authorization gates.
 
 ## Conventions
 - Both services bind to `127.0.0.1` only; reach them via SSH tunnel. Never expose the ports.

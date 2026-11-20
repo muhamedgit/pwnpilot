@@ -1409,7 +1409,7 @@ PP-26 (cleanup) · independent
 | PP-21  | Chat provider router (claude / codex / local) | backend | DONE | PP-19 |
 | PP-22  | Chat thread persistence store | backend | DONE | PP-21 |
 | PP-23  | Configurable chat prompt + Direct mode | backend | DONE | PP-16, PP-19 |
-| PP-25  | Legacy local-provider polish | backend | DONE | PP-19 |
+| PP-25  | Legacy local-provider polish | backend | REVERTED | PP-19 |
 | PP-27  | Hardware probe + best-fit model recommendation | backend | DONE | PP-20 |
 | PP-D21 | Chat screen upgrade (picker, markdown, copy) | frontend | DONE | PP-21 |
 | PP-D22 | Sidebar chat threads (list/switch/rename/delete) | frontend | DONE | PP-22 |
@@ -1619,15 +1619,16 @@ def _effective_chat_system(cfg: dict, backend: str) -> str:
 ---
 
 ### PP-25 — Legacy local-provider polish
-**Phase 7 · Status: DONE · Depends on: PP-19 · Area: backend (`backend/app.py`, `backend/tests/test_legacy_models.py`)**
+**Phase 7 · Status: REVERTED (code review) · Depends on: PP-19 · Area: backend**
 
-PentestGPT legacy already accepts OpenAI-compatible providers; make the local path a clean
-end-to-end so a chosen local base URL + model actually reach the legacy launch/chat env
-(align with PP-14's `_legacy_model_env`). Ensure the Ollama legacy provider card reflects
-installed models (feeds PP-D23). No new control surface — just correctness + a test.
-
-**Acceptance:** extend `test_legacy_models.py` to assert the legacy launch/chat invocation
-carries the configured local base URL + model when the local backend is selected.
+Originally wired `_local_legacy_env` to forward a configured local model as
+`OPENAI_BASE_URL` into the chat/launch env. **Backed out during the Phase 7 code
+review:** in this app's actual paths there is no beneficial consumer — local chat
+talks to the endpoint directly via `httpx`, and every launch uses the `claude`/`codex`
+CLI — so the env var only *hijacked* the Codex CLI, redirecting it to the local Ollama
+server. The helper and its wiring were removed; the local backend reaches the model
+through the PP-21 router, not env. See commit "polish: fix correctness issues from code
+review".
 
 ---
 
