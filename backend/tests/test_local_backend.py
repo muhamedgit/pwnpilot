@@ -122,6 +122,15 @@ def test_stream_local_chat_raises_cleanly_on_connect_error(monkeypatch):
     assert "unreachable" in str(e.value)
 
 
+def test_stream_local_chat_distinguishes_midstream_failure(monkeypatch):
+    # reached the server but the stream failed (not a connect error)
+    resp = _FakeStreamResp(enter_exc=httpx.ReadError("dropped"))
+    _patch_httpx(monkeypatch, resp)
+    with pytest.raises(RuntimeError) as e:
+        asyncio.run(_collect(appmod._stream_local_chat("http://127.0.0.1:11434/v1", "m", [], None)))
+    assert "connection failed" in str(e.value)
+
+
 def test_stream_local_chat_requires_model():
     with pytest.raises(RuntimeError):
         asyncio.run(_collect(appmod._stream_local_chat("http://127.0.0.1:11434/v1", "", [], None)))

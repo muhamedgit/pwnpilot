@@ -1416,8 +1416,11 @@ async def _stream_local_chat(
                     txt = _parse_openai_sse_line(line)
                     if txt:
                         yield txt.encode()
-    except httpx.HTTPError as exc:
+    except httpx.ConnectError as exc:
         raise RuntimeError(f"local backend unreachable: {type(exc).__name__}")
+    except httpx.HTTPError as exc:
+        # reached the server but the stream failed (e.g. the model couldn't load)
+        raise RuntimeError(f"local backend connection failed: {type(exc).__name__}")
 
 
 # ----------------------------- local model manager (PP-20) -----------------------------
