@@ -15,6 +15,8 @@ Env (set by the backend when spawning the agent):
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import fcntl
 import fnmatch
 import json
 import os
@@ -46,10 +48,32 @@ def _append(entry: dict) -> None:
         os.fsync(f.fileno())
 
 
-def _append_jsonl(name: str, entry: dict) -> None:
-    """Append one JSON record as a line to ``name`` in the run dir (fsync'd)."""
+@contextlib.contextmanager
+def _file_lock(name: str):
+    """Cross-process exclusive flock on ``name`` in the run dir.
+
+    The backend takes the matching lock (``findings.lock``) around its
+    read-modify-rewrite of findings.jsonl, so our append is never clobbered.
+    """
     p = _run_dir() / name
-    with open(p, "a", encoding="utf-8") as f:
+    lf = open(p, "w")
+    try:
+        fcntl.flock(lf, fcntl.LOCK_EX)
+        yield
+    finally:
+        fcntl.flock(lf, fcntl.LOCK_UN)
+        lf.close()
+
+
+def _append_jsonl(name: str, entry: dict) -> None:
+    """Append one JSON record as a line to ``name`` in the run dir (fsync'd).
+
+    For findings.jsonl, hold ``findings.lock`` so a concurrent operator
+    read-modify-rewrite in the backend cannot drop the appended record.
+    """
+    lock = _file_lock("findings.lock") if name == "findings.jsonl" else contextlib.nullcontext()
+    p = _run_dir() / name
+    with lock, open(p, "a", encoding="utf-8") as f:
         f.write(json.dumps(entry, ensure_ascii=False) + "\n")
         f.flush()
         os.fsync(f.fileno())

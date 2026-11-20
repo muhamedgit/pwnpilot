@@ -11,6 +11,8 @@ import asyncio
 import fnmatch
 import glob
 import json
+import contextlib
+import fcntl
 import os
 import re
 import shlex
@@ -961,6 +963,25 @@ def _write_findings(run_id: str, items: list[dict[str, Any]]) -> None:
     )
 
 
+@contextlib.contextmanager
+def _findings_lock(run_id: str):
+    """Cross-process exclusive lock (flock) over a run's findings.
+
+    The agent-addon appends to findings.jsonl from a separate process while the
+    operator mutates it here via read-modify-rewrite. Both sides take this lock
+    on ``findings.lock`` so an append can't be clobbered by a concurrent rewrite.
+    """
+    d = RUNS_DIR / run_id
+    d.mkdir(parents=True, exist_ok=True)
+    f = open(d / "findings.lock", "w")
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        yield
+    finally:
+        fcntl.flock(f, fcntl.LOCK_UN)
+        f.close()
+
+
 def _sev_rank(sev: str) -> int:
     s = (sev or "").lower()
     return SEVERITY_ORDER.index(s) if s in SEVERITY_ORDER else len(SEVERITY_ORDER)
@@ -1214,12 +1235,13 @@ def add_finding(run_id: str, f: NewFinding) -> dict[str, Any]:
     if not (RUNS_DIR / run_id).exists():
         raise HTTPException(404, "run not found")
     _validate_finding_fields(f.severity, f.status)
-    items = _read_findings(run_id)
     item = f.model_dump()
     item["id"] = "finding-" + uuid.uuid4().hex[:10]
     item["ts"] = time.time()
-    items.append(item)
-    _write_findings(run_id, items)
+    with _findings_lock(run_id):
+        items = _read_findings(run_id)
+        items.append(item)
+        _write_findings(run_id, items)
     return item
 
 
@@ -1228,14 +1250,15 @@ def patch_finding(run_id: str, fid: str, patch: FindingPatch) -> dict[str, Any]:
     if not (RUNS_DIR / run_id).exists():
         raise HTTPException(404, "run not found")
     _validate_finding_fields(patch.severity, patch.status)
-    items = _read_findings(run_id)
-    for item in items:
-        if item.get("id") == fid:
-            for k, v in patch.model_dump(exclude_unset=True).items():
-                if v is not None:
-                    item[k] = v
-            _write_findings(run_id, items)
-            return item
+    with _findings_lock(run_id):
+        items = _read_findings(run_id)
+        for item in items:
+            if item.get("id") == fid:
+                for k, v in patch.model_dump(exclude_unset=True).items():
+                    if v is not None:
+                        item[k] = v
+                _write_findings(run_id, items)
+                return item
     raise HTTPException(404, "finding not found")
 
 
@@ -1243,11 +1266,12 @@ def patch_finding(run_id: str, fid: str, patch: FindingPatch) -> dict[str, Any]:
 def delete_finding(run_id: str, fid: str) -> dict[str, Any]:
     if not (RUNS_DIR / run_id).exists():
         raise HTTPException(404, "run not found")
-    items = _read_findings(run_id)
-    kept = [it for it in items if it.get("id") != fid]
-    if len(kept) == len(items):
-        raise HTTPException(404, "finding not found")
-    _write_findings(run_id, kept)
+    with _findings_lock(run_id):
+        items = _read_findings(run_id)
+        kept = [it for it in items if it.get("id") != fid]
+        if len(kept) == len(items):
+            raise HTTPException(404, "finding not found")
+        _write_findings(run_id, kept)
     return {"deleted": fid}
 
 

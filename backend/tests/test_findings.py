@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import json
 
+import app as appmod
+
 
 def _mk_run(runs_dir, rid="trial-f", meta=None):
     d = runs_dir / rid
@@ -118,3 +120,49 @@ def test_delete_finding_removes_it(client, runs_dir):
 def test_delete_unknown_finding_404(client, runs_dir):
     rid = _mk_run(runs_dir, rid="trial-del2")
     assert client.delete(f"/api/runs/{rid}/findings/nope").status_code == 404
+
+
+# --- PP review fix #3: cross-process lock serializes findings writes --------
+def test_findings_lock_is_exclusive(runs_dir):
+    import threading
+    import time
+
+    run_id = "trial-lock"
+    (runs_dir / run_id).mkdir()
+    order: list[str] = []
+
+    def worker(tag: str, hold: float):
+        with appmod._findings_lock(run_id):
+            order.append(f"{tag}-in")
+            time.sleep(hold)
+            order.append(f"{tag}-out")
+
+    t1 = threading.Thread(target=worker, args=("a", 0.15))
+    t1.start()
+    time.sleep(0.03)  # ensure a holds the lock first
+    t2 = threading.Thread(target=worker, args=("b", 0.0))
+    t2.start()
+    t1.join()
+    t2.join()
+    # b must not interleave inside a's critical section
+    assert order == ["a-in", "a-out", "b-in", "b-out"]
+
+
+def test_mutations_preserve_an_agent_written_finding(client, runs_dir):
+    import json as _json
+
+    run_id = "trial-preserve"
+    (runs_dir / run_id).mkdir()
+    # simulate the agent-addon appending a finding directly to findings.jsonl
+    fp = appmod._findings_path(run_id)
+    fp.write_text(
+        _json.dumps({"id": "finding-agent", "title": "agent", "severity": "low",
+                     "status": "open", "tags": []}) + "\n",
+        encoding="utf-8",
+    )
+    # operator adds another via the API (locked read-modify-write)
+    r = client.post(f"/api/runs/{run_id}/findings",
+                    json={"title": "op", "severity": "high", "tags": []})
+    assert r.status_code == 200
+    ids = {f["id"] for f in client.get(f"/api/runs/{run_id}/findings").json()["findings"]}
+    assert "finding-agent" in ids and r.json()["id"] in ids
