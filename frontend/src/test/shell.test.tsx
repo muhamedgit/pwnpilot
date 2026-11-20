@@ -35,5 +35,7 @@ describe('app shell', () => {
       </MemoryRouter>,
     )
     expect(screen.getByRole('heading', { name: /settings/i })).toBeInTheDocument()
+    // let the Settings async loads settle so no update fires outside act()
+    await screen.findByRole('heading', { name: /local models/i })
   })
 })
