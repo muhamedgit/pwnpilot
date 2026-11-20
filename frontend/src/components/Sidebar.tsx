@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { api } from '../api/client'
 import type { ChatThreadSummary, RunSummary } from '../api/types'
@@ -27,6 +27,8 @@ export function Sidebar() {
   const [query, setQuery] = useState('')
   const [editing, setEditing] = useState<string | null>(null)
   const [editText, setEditText] = useState('')
+  // guards against the Enter→blur double-commit and makes Escape a true cancel
+  const committed = useRef(false)
   const loc = useLocation()
 
   useEffect(() => {
@@ -62,7 +64,20 @@ export function Sidebar() {
   const active = filteredRuns.filter((r) => r.status === 'running')
   const earlier = filteredRuns.filter((r) => r.status !== 'running')
 
-  async function rename(id: string) {
+  function startEdit(id: string, title: string) {
+    committed.current = false
+    setEditing(id)
+    setEditText(title)
+  }
+
+  function cancelEdit() {
+    committed.current = true // blur that follows must not save
+    setEditing(null)
+  }
+
+  async function commitRename(id: string) {
+    if (committed.current) return // Enter already handled it (ignore the blur)
+    committed.current = true
     const title = editText.trim()
     setEditing(null)
     if (!title) return
@@ -159,10 +174,16 @@ export function Sidebar() {
                       value={editText}
                       onChange={(e) => setEditText(e.target.value)}
                       onKeyDown={(e) => {
-                        if (e.key === 'Enter') rename(c.id)
-                        if (e.key === 'Escape') setEditing(null)
+                        if (e.key === 'Enter') {
+                          e.preventDefault()
+                          commitRename(c.id)
+                        }
+                        if (e.key === 'Escape') {
+                          e.preventDefault()
+                          cancelEdit()
+                        }
                       }}
-                      onBlur={() => rename(c.id)}
+                      onBlur={() => commitRename(c.id)}
                     />
                   </div>
                 )
@@ -180,10 +201,7 @@ export function Sidebar() {
                     <button
                       type="button"
                       aria-label="Rename chat"
-                      onClick={() => {
-                        setEditing(c.id)
-                        setEditText(c.title || '')
-                      }}
+                      onClick={() => startEdit(c.id, c.title || '')}
                     >
                       <PencilIcon size={13} />
                     </button>

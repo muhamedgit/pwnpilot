@@ -33,7 +33,7 @@ def mark_backends(monkeypatch):
     async def fake_claude(prompt, model, system, env):
         yield b"CLAUDE"
 
-    def fake_codex(prompt, model, env):
+    def fake_codex(prompt, model, system, env):
         async def g():
             yield b"CODEX"
         return g()
@@ -84,3 +84,19 @@ def test_local_error_degrades_in_stream(client, monkeypatch):
     r = _post(client, "local")
     assert r.status_code == 200
     assert "local backend error" in r.text
+
+
+def test_codex_receives_system_prompt(client, monkeypatch):
+    captured: dict = {}
+
+    def fake_codex(prompt, model, system, env):
+        captured["system"] = system
+
+        async def g():
+            yield b"ok"
+
+        return g()
+
+    monkeypatch.setattr(appmod, "_stream_codex_cli", fake_codex)
+    assert _post(client, "codex").status_code == 200
+    assert captured.get("system")  # the resolved system prompt is forwarded to codex

@@ -822,7 +822,15 @@ def _read_config() -> dict[str, Any]:
     try:
         return AppConfig(**stored).model_dump()
     except ValidationError:
-        return AppConfig().model_dump()
+        # One bad field shouldn't discard all the others: keep each stored value
+        # that validates over the defaults, drop only the invalid ones.
+        cfg = AppConfig().model_dump()
+        for k, v in stored.items():
+            try:
+                cfg = AppConfig(**{**cfg, k: v}).model_dump()
+            except ValidationError:
+                continue
+        return cfg
 
 
 def _write_config(cfg: dict[str, Any]) -> None:
@@ -1066,24 +1074,6 @@ def _legacy_model_env(env: dict[str, str]) -> dict[str, str]:
     return out
 
 
-def _local_legacy_env(cfg: dict[str, Any]) -> dict[str, str]:
-    """Pure: OpenAI-compatible env for a configured local model (PP-25).
-
-    Emitted only when a local model is set, so a hosted-provider setup is never
-    shadowed. Explicit .env reasoning/parsing models still win (merged after).
-    """
-    model = str(cfg.get("local_model") or "").strip()
-    base = str(cfg.get("local_base_url") or "").strip()
-    if not model or not base:
-        return {}
-    return {
-        "OPENAI_BASE_URL": base,
-        "OPENAI_API_BASE": base,
-        REASONING_MODEL_ENV: model,
-        PARSING_MODEL_ENV: model,
-    }
-
-
 def _build_launch_env(req: LaunchReq, extra: dict[str, str] | None = None) -> dict[str, str]:
     """Pure: the process environment for a launch (control mode gating + overrides)."""
     env = dict(os.environ)
@@ -1105,10 +1095,8 @@ def launch(req: LaunchReq) -> dict[str, Any]:
         raise HTTPException(403, "authorization required: confirm you are authorized to test this target")
     run_id = "trial-" + uuid.uuid4().hex[:12]
     cmd = _build_launch_cmd(req, run_id)
-    # Forward stored legacy models (PP-14) + local endpoint when configured (PP-25);
-    # explicit .env models win over the local default.
-    legacy_extra = {**_local_legacy_env(_read_config()), **_legacy_model_env(_read_env_file())}
-    env = _build_launch_env(req, legacy_extra)
+    # Forward the operator's stored legacy reasoning/parsing models (PP-14).
+    env = _build_launch_env(req, _legacy_model_env(_read_env_file()))
     # Persist engagement meta so the UI and report can read it back.
     _write_meta(run_id, {
         "name": req.name,
@@ -1921,14 +1909,16 @@ async def _stream_claude_cli(
 
 
 async def _stream_codex_cli(
-    prompt: str, model: str | None, env: dict[str, str]
+    prompt: str, model: str | None, system: str, env: dict[str, str]
 ) -> AsyncIterator[bytes]:
     """Best-effort non-streamed codex chat via ``codex exec``.
 
     Codex has no verified streaming-chat interface in this repo, so this captures
     the full reply and degrades to a clear message on failure rather than crashing.
+    The system prompt is prepended to the text (codex exec has no system flag).
     """
-    cmd = [CODEX, "exec", prompt]
+    full = f"{system}\n\n{prompt}" if system else prompt
+    cmd = [CODEX, "exec", full]
     if model:
         cmd += ["--model", model]
     try:
@@ -1942,6 +1932,10 @@ async def _stream_codex_cli(
         )
     except FileNotFoundError:
         yield b"[codex backend unavailable] codex CLI not found"
+        return
+    except OSError as exc:
+        # e.g. E2BIG when a long prompt exceeds the argv limit
+        yield f"[codex backend error] {type(exc).__name__}: {exc}".encode()
         return
     assert proc.stdout
     out = await proc.stdout.read()
@@ -1964,9 +1958,8 @@ async def chat(req: ChatReq) -> StreamingResponse:
 
     cfg = _read_config()
     system = _effective_chat_system(cfg, backend)
-    # Forward stored legacy models (PP-14) + local endpoint when configured (PP-25).
+    # Forward the operator's stored legacy reasoning/parsing models (PP-14).
     chat_env = dict(os.environ)
-    chat_env.update(_local_legacy_env(cfg))
     chat_env.update(_legacy_model_env(_read_env_file()))
 
     if backend == "local":
@@ -1982,7 +1975,7 @@ async def chat(req: ChatReq) -> StreamingResponse:
                 yield f"[local backend error] {exc}".encode()
     elif backend == "codex":
         def inner() -> AsyncIterator[bytes]:
-            return _stream_codex_cli(_build_chat_prompt(req.messages), req.model, chat_env)
+            return _stream_codex_cli(_build_chat_prompt(req.messages), req.model, system, chat_env)
     else:
         def inner() -> AsyncIterator[bytes]:
             return _stream_claude_cli(_build_chat_prompt(req.messages), req.model, system, chat_env)

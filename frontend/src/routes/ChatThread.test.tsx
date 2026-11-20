@@ -101,5 +101,23 @@ describe('ChatThreadScreen (PP-D21)', () => {
 
     await waitFor(() => expect(screen.getByText(/boom/)).toBeInTheDocument())
     expect(screen.getByRole('button', { name: /retry/i })).toBeInTheDocument()
+    // the failed user turn is reverted, not left dangling in the transcript
+    expect(screen.queryByText('go')).not.toBeInTheDocument()
+  })
+
+  it('retrying after a failure does not duplicate the user message', async () => {
+    streamChat
+      .mockRejectedValueOnce(new Error('boom'))
+      .mockImplementationOnce(async (_m, _o, onChunk) => onChunk('ok'))
+    const user = userEvent.setup()
+    renderAt()
+    await waitFor(() => expect(screen.getByText('how do I scan?')).toBeInTheDocument())
+
+    await user.type(screen.getByPlaceholderText(/ask the model anything/i), 'go')
+    await user.click(screen.getByRole('button', { name: /^send$/i }))
+    await waitFor(() => expect(screen.getByRole('button', { name: /retry/i })).toBeInTheDocument())
+
+    await user.click(screen.getByRole('button', { name: /retry/i }))
+    await waitFor(() => expect(screen.getAllByText('go')).toHaveLength(1))
   })
 })

@@ -97,3 +97,17 @@ def test_config_path_respects_env_override(tmp_path, monkeypatch):
     override = tmp_path / "custom.config.json"
     monkeypatch.setenv("PWNPILOT_CONFIG_FILE", str(override))
     assert appmod._config_path() == override
+
+
+# --- PP review fix: one bad field must not discard the rest ----------------
+def test_read_config_keeps_valid_fields_when_one_invalid(runs_dir):
+    p = appmod._config_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(
+        json.dumps({"control": "bogus", "out_of_scope": "10.0.0.5", "max_decisions": 7}),
+        encoding="utf-8",
+    )
+    cfg = appmod._read_config()
+    assert cfg["control"] == "approval"       # invalid field reverts to default
+    assert cfg["out_of_scope"] == "10.0.0.5"  # valid fields preserved
+    assert cfg["max_decisions"] == 7

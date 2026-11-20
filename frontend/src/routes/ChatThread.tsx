@@ -52,7 +52,9 @@ export function ChatThreadScreen() {
       .catch(() => null)
       .then((cfg) => {
         const be = (cfg?.backend as ChatBackend) || 'claude'
-        return api.createChat({ backend: be, model: cfg?.local_model || undefined })
+        // only seed a model for the local backend; claude/codex pick their own default
+        const seedModel = be === 'local' ? cfg?.local_model || undefined : undefined
+        return api.createChat({ backend: be, model: seedModel })
       })
       .then((t) => nav(`/chat/${t.id}`, { replace: true }))
       .catch((e) => setErr(e instanceof ApiError ? e.message : String(e)))
@@ -93,7 +95,8 @@ export function ChatThreadScreen() {
       if (!id || !text.trim() || busy) return
       setErr(null)
       setLastSend(text)
-      const next: ChatMsg[] = [...messages, { role: 'user', content: text }]
+      const base = messages // snapshot so a failure (and Retry) can't duplicate turns
+      const next: ChatMsg[] = [...base, { role: 'user', content: text }]
       setMessages([...next, { role: 'assistant', content: '' }])
       setInput('')
       setBusy(true)
@@ -108,8 +111,8 @@ export function ChatThreadScreen() {
         })
       } catch (e) {
         setErr(e instanceof ApiError ? e.message : String(e))
-        // drop the empty assistant placeholder on failure
-        setMessages((cur) => (cur[cur.length - 1]?.content === '' ? cur.slice(0, -1) : cur))
+        // revert to the pre-send history so Retry re-adds the user turn exactly once
+        setMessages(base)
       } finally {
         setBusy(false)
       }
