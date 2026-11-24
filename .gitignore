@@ -3,6 +3,11 @@ __pycache__/
 *.pyc
 backend/.venv/
 .venv/
+# uv: dev tooling resolves deps on demand (from backend/requirements.txt),
+# so the root lockfile is not a source of truth — don't track it.
+uv.lock
+.ruff_cache/
+.mypy_cache/
 # node
 node_modules/
 frontend/dist/
@@ -14,3 +19,6 @@ control.jsonl
 # env / secrets
 .env
 *.local
+# VPN profiles (may embed credentials) — never commit
+*.ovpn
+**/vpn/

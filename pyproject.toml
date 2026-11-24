@@ -1,0 +1,49 @@
+# PwnPilot — Python tooling config only.
+#
+# Runtime dependencies live in backend/requirements.txt (used by setup.sh and
+# the app venv); this file configures the dev tools (ruff, mypy) and is the
+# single place their settings live. Tools are run via `uv` so nothing needs a
+# global install — see the Makefile.
+
+[project]
+name = "pwnpilot-dev"
+version = "0"
+# Matches the app's stated floor (backend/requirements.txt / setup.sh); keeps
+# uv from defaulting to the local interpreter's version for tool runs.
+requires-python = ">=3.11"
+
+[tool.uv]
+# This project is an app, not a distributable package: don't try to build it.
+package = false
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+extend-exclude = ["frontend", ".venv", "backend/.venv", "runs"]
+
+[tool.ruff.lint]
+# A pragmatic, non-noisy set: pyflakes (F), pycodestyle (E/W), import-sort (I),
+# pyupgrade (UP), flake8-bugbear (B), comprehensions (C4).
+select = ["E", "W", "F", "I", "UP", "B", "C4"]
+ignore = [
+    "E501",  # line length is handled by the formatter, not the linter
+    "B008",  # function calls in defaults (FastAPI Depends/Query use this heavily)
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests may shadow builtins / use fixtures loosely.
+"backend/tests/*" = ["B011"]
+
+[tool.ruff.format]
+quote-style = "double"
+
+[tool.mypy]
+python_version = "3.11"
+# Lenient by design: this is an existing, largely-untyped codebase. mypy runs
+# as an advisory signal (see CI) — tighten these over time, don't block on day 1.
+ignore_missing_imports = true
+warn_unused_ignores = false
+warn_redundant_casts = true
+no_implicit_optional = true
+check_untyped_defs = false
+exclude = ["frontend/", "runs/", "backend/\\.venv/", "\\.venv/"]
