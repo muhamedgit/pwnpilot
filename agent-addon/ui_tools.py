@@ -16,7 +16,11 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import fcntl
+
+try:
+    import fcntl  # Unix only; absent on native Windows
+except ImportError:  # pragma: no cover
+    fcntl = None  # type: ignore[assignment]
 import fnmatch
 import json
 import os
@@ -54,7 +58,12 @@ def _file_lock(name: str):
 
     The backend takes the matching lock (``findings.lock``) around its
     read-modify-rewrite of findings.jsonl, so our append is never clobbered.
+
+    Without ``fcntl`` (native Windows) this is a no-op; the real agent host is Linux.
     """
+    if fcntl is None:
+        yield
+        return
     p = _run_dir() / name
     lf = open(p, "w")
     try:

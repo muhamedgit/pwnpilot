@@ -12,7 +12,12 @@ import fnmatch
 import glob
 import json
 import contextlib
-import fcntl
+import threading
+
+try:
+    import fcntl  # Unix only; absent on native Windows (dev there degrades to a thread lock)
+except ImportError:  # pragma: no cover
+    fcntl = None  # type: ignore[assignment]
 import os
 import re
 import shlex
@@ -963,6 +968,9 @@ def _write_findings(run_id: str, items: list[dict[str, Any]]) -> None:
     )
 
 
+_findings_threadlock = threading.Lock()
+
+
 @contextlib.contextmanager
 def _findings_lock(run_id: str):
     """Cross-process exclusive lock (flock) over a run's findings.
@@ -970,9 +978,17 @@ def _findings_lock(run_id: str):
     The agent-addon appends to findings.jsonl from a separate process while the
     operator mutates it here via read-modify-rewrite. Both sides take this lock
     on ``findings.lock`` so an append can't be clobbered by a concurrent rewrite.
+
+    On a platform without ``fcntl`` (native Windows dev), there is no cross-process
+    guarantee — fall back to an in-process thread lock, which still serializes the
+    backend's own mutations. The real pentest host is Linux, where flock applies.
     """
     d = RUNS_DIR / run_id
     d.mkdir(parents=True, exist_ok=True)
+    if fcntl is None:
+        with _findings_threadlock:
+            yield
+        return
     f = open(d / "findings.lock", "w")
     try:
         fcntl.flock(f, fcntl.LOCK_EX)
