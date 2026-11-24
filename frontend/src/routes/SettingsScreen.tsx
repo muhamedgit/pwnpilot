@@ -6,6 +6,7 @@ import {
   ArrowLeftIcon,
   CheckSquareIcon,
   ClockIcon,
+  GlobeIcon,
   MessageIcon,
   ProvidersIcon,
   RefreshIcon,
@@ -15,6 +16,7 @@ import {
   ZapIcon,
 } from '../components/icons'
 import { LocalModelsPanel } from '../components/LocalModels'
+import { VpnPanel } from '../components/VpnPanel'
 import './screens.css'
 
 const PROVIDERS = ['openai', 'anthropic', 'gemini', 'deepseek', 'ollama'] as const
@@ -99,7 +101,7 @@ function applyPrefs(p: AppearancePrefs) {
   }
 }
 
-type Section = 'providers' | 'behavior' | 'safety' | 'chat' | 'appearance'
+type Section = 'providers' | 'behavior' | 'safety' | 'chat' | 'vpn' | 'appearance'
 type Tab = 'agentic' | 'legacy'
 type SmokeState = Record<string, SmokeTestResult | { running: true } | undefined>
 
@@ -108,6 +110,7 @@ const SECTIONS: { id: Section; label: string; icon: typeof ProvidersIcon }[] = [
   { id: 'behavior', label: 'Agent behavior', icon: ClockIcon },
   { id: 'safety', label: 'Safety & scope', icon: ShieldIcon },
   { id: 'chat', label: 'Chat', icon: MessageIcon },
+  { id: 'vpn', label: 'Network / VPN', icon: GlobeIcon },
   { id: 'appearance', label: 'Appearance', icon: SlidersIcon },
 ]
 
@@ -273,6 +276,7 @@ export function SettingsScreen() {
           {section === 'chat' && (
             <ChatBehaviorSection config={config} patchConfig={patchConfig} />
           )}
+          {section === 'vpn' && <VpnPanel />}
           {section === 'appearance' && (
             <AppearanceSection prefs={prefs} setPrefs={setPrefs} />
           )}

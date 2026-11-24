@@ -5,13 +5,14 @@ lists/streams runs, and launches/stops agent runs.
 
 Run:  uvicorn app:app --host 127.0.0.1 --port 8800
 """
+
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import fnmatch
 import glob
 import json
-import contextlib
 import threading
 
 try:
@@ -21,6 +22,7 @@ except ImportError:  # pragma: no cover
 import os
 import re
 import shlex
+import shutil
 import signal
 import sqlite3
 import subprocess
@@ -29,8 +31,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+from collections.abc import AsyncIterator
 from pathlib import Path
-from typing import Any, AsyncIterator
+from typing import Any
 
 import httpx
 from fastapi import FastAPI, HTTPException
@@ -39,8 +42,6 @@ from fastapi.responses import PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from sse_starlette.sse import EventSourceResponse
 
-import shutil
-
 # Location of the PentestGPT checkout (override with PENTESTGPT_DIR).
 PENTESTGPT_DIR = Path(
     os.environ.get("PENTESTGPT_DIR", str(Path.home() / "PentestGPT"))
@@ -48,9 +49,7 @@ PENTESTGPT_DIR = Path(
 AGENT_DIR = PENTESTGPT_DIR / "pentestgpt_agent"
 RUNS_DIR = AGENT_DIR / "runs"
 # Legacy provider config (.env). Override with PWNPILOT_ENV_FILE.
-ENV_FILE = Path(
-    os.environ.get("PWNPILOT_ENV_FILE", str(PENTESTGPT_DIR / ".env"))
-).expanduser()
+ENV_FILE = Path(os.environ.get("PWNPILOT_ENV_FILE", str(PENTESTGPT_DIR / ".env"))).expanduser()
 UV = os.environ.get("UV_BIN") or shutil.which("uv") or str(Path.home() / ".local/bin/uv")
 CLAUDE = (
     os.environ.get("CLAUDE_BIN") or shutil.which("claude") or str(Path.home() / ".local/bin/claude")
@@ -84,6 +83,7 @@ def _effective_chat_system(cfg: dict[str, Any], backend: str) -> str:
     if backend == "local" and cfg.get("chat_direct_mode"):
         return DIRECT_CHAT_SYS
     return base
+
 
 app = FastAPI(title="PwnPilot")
 # Browser reaches the dev UI via the Vite tunnel on 127.0.0.1:5173 only.
@@ -440,22 +440,22 @@ class SettingsUpdate(BaseModel):
 # the operator for approval while quiet commands run autonomously. This list is a
 # convenience starting point, NOT a guarantee of evading any particular IDS.
 DEFAULT_NOISY_RULES: list[str] = [
-    "*nmap *-A*",           # aggressive scan (OS/version/script/traceroute)
-    "*nmap *-T4*",          # fast timing template
-    "*nmap *-T5*",          # insane timing template
-    "*nmap *-p-*",          # full 65535-port sweep
-    "*nmap *--script*",     # NSE scripts (incl. vuln/brute categories)
-    "*masscan*",            # high-rate mass scanner
-    "*nikto*",              # noisy web scanner
-    "*sqlmap*",             # automated SQLi (high request volume)
-    "*hydra*",              # credential brute-force
-    "*medusa*",             # credential brute-force
-    "*gobuster*",           # directory/content brute-force
-    "*ffuf*",               # web fuzzer
-    "*dirb*",               # directory brute-force
-    "*wpscan*",             # WordPress enumeration/brute
-    "*enum4linux*",         # SMB enumeration
-    "*msfconsole*",         # Metasploit console
+    "*nmap *-A*",  # aggressive scan (OS/version/script/traceroute)
+    "*nmap *-T4*",  # fast timing template
+    "*nmap *-T5*",  # insane timing template
+    "*nmap *-p-*",  # full 65535-port sweep
+    "*nmap *--script*",  # NSE scripts (incl. vuln/brute categories)
+    "*masscan*",  # high-rate mass scanner
+    "*nikto*",  # noisy web scanner
+    "*sqlmap*",  # automated SQLi (high request volume)
+    "*hydra*",  # credential brute-force
+    "*medusa*",  # credential brute-force
+    "*gobuster*",  # directory/content brute-force
+    "*ffuf*",  # web fuzzer
+    "*dirb*",  # directory brute-force
+    "*wpscan*",  # WordPress enumeration/brute
+    "*enum4linux*",  # SMB enumeration
+    "*msfconsole*",  # Metasploit console
 ]
 
 
@@ -515,7 +515,7 @@ class AppConfig(BaseModel):
     local_model: str = ""
     # Chat behavior (PP-23). Direct mode strips the MODEL's own refusals and is
     # honored ONLY for the local backend; it never relaxes operator controls.
-    chat_system_prompt: str = ""      # "" = built-in CHAT_SYS
+    chat_system_prompt: str = ""  # "" = built-in CHAT_SYS
     chat_direct_mode: bool = False
 
     @field_validator("control")
@@ -572,7 +572,7 @@ def _env_unquote(v: str) -> str:
 
 def _env_quote(v: str) -> str:
     """Quote a value for .env when it contains spaces, #, quotes, or edge space."""
-    needs = v == "" or v != v.strip() or any(c in v for c in ' \t#"\'')
+    needs = v == "" or v != v.strip() or any(c in v for c in " \t#\"'")
     if not needs:
         return v
     return '"' + v.replace("\\", "\\\\").replace('"', '\\"') + '"'
@@ -651,9 +651,7 @@ def _probe_cli_auth(name: str) -> bool:
     if not cmd:
         return False
     try:
-        proc = subprocess.run(
-            cmd, capture_output=True, text=True, timeout=_AUTH_PROBE_TIMEOUT
-        )
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=_AUTH_PROBE_TIMEOUT)
     except Exception:
         return False
     out = (getattr(proc, "stdout", "") or "").strip()
@@ -812,7 +810,7 @@ def _merge_config(current: dict[str, Any], partial: dict[str, Any]) -> dict[str,
     try:
         return AppConfig(**merged).model_dump()
     except ValidationError as exc:
-        raise ValueError(str(exc))
+        raise ValueError(str(exc)) from exc
 
 
 def _read_config() -> dict[str, Any]:
@@ -1018,7 +1016,10 @@ def _build_report(run_id: str) -> str:
     lines.append(f"- **Findings:** {len(findings)}")
     lines.append("")
 
-    counts = {s: sum(1 for f in findings if (f.get('severity') or '').lower() == s) for s in SEVERITY_ORDER}
+    counts = {
+        s: sum(1 for f in findings if (f.get("severity") or "").lower() == s)
+        for s in SEVERITY_ORDER
+    }
     lines.append("## Summary")
     lines.append("")
     lines.append("| Severity | Count |")
@@ -1082,13 +1083,22 @@ async def run_stream(run_id: str) -> EventSourceResponse:
 def _build_launch_cmd(req: LaunchReq, run_id: str) -> list[str]:
     """Pure: the pentestgpt-agent argv for a launch request (no side effects)."""
     cmd = [
-        UV, "run", "--no-sync", "pentestgpt-agent",
-        "--goal", req.goal,
-        "--target", req.target,
-        "--backend", req.backend or "claude",
-        "--run-id", run_id,
-        "--executor-max-turns", str(req.executor_max_turns),
-        "--max-decisions", str(req.max_decisions),
+        UV,
+        "run",
+        "--no-sync",
+        "pentestgpt-agent",
+        "--goal",
+        req.goal,
+        "--target",
+        req.target,
+        "--backend",
+        req.backend or "claude",
+        "--run-id",
+        run_id,
+        "--executor-max-turns",
+        str(req.executor_max_turns),
+        "--max-decisions",
+        str(req.max_decisions),
     ]
     if req.model:
         cmd += ["--model", req.model]
@@ -1129,30 +1139,39 @@ def launch(req: LaunchReq) -> dict[str, Any]:
     # is on, refuse to spawn for an unauthorized request before doing any work.
     cfg = _read_config()
     if cfg.get("require_authorization") and not req.authorized:
-        raise HTTPException(403, "authorization required: confirm you are authorized to test this target")
+        raise HTTPException(
+            403, "authorization required: confirm you are authorized to test this target"
+        )
     run_id = "trial-" + uuid.uuid4().hex[:12]
     cmd = _build_launch_cmd(req, run_id)
     # Forward the operator's stored legacy reasoning/parsing models (PP-14).
     env = _build_launch_env(req, _legacy_model_env(_read_env_file()))
     # Persist engagement meta so the UI and report can read it back.
-    _write_meta(run_id, {
-        "name": req.name,
-        "target": req.target,
-        "goal": req.goal,
-        "out_of_scope": req.out_of_scope,
-        "backend": req.backend,
-        "model": req.model,
-        "control": req.control,
-        "authorized": bool(req.authorized),
-        "created": time.time(),
-    })
+    _write_meta(
+        run_id,
+        {
+            "name": req.name,
+            "target": req.target,
+            "goal": req.goal,
+            "out_of_scope": req.out_of_scope,
+            "backend": req.backend,
+            "model": req.model,
+            "control": req.control,
+            "authorized": bool(req.authorized),
+            "created": time.time(),
+        },
+    )
     # Snapshot the active advisory gating rules so the agent-addon can read them
     # from the run dir without network (PP-17). Advisory only — never auto-acts.
     _write_gating(run_id, _read_config())
     logf = open(RUNS_DIR / f"{run_id}.stdout.log", "w")
     proc = subprocess.Popen(
-        cmd, cwd=str(AGENT_DIR), stdout=logf, stderr=subprocess.STDOUT,
-        start_new_session=True, env=env,
+        cmd,
+        cwd=str(AGENT_DIR),
+        stdout=logf,
+        stderr=subprocess.STDOUT,
+        start_new_session=True,
+        env=env,
     )
     _procs[run_id] = proc
     return {"run_id": run_id, "pid": proc.pid, "control": req.control}
@@ -1345,7 +1364,7 @@ def put_config(partial: dict[str, Any]) -> dict[str, Any]:
     try:
         merged = _merge_config(_read_config(), partial)
     except ValueError as exc:
-        raise HTTPException(422, str(exc))
+        raise HTTPException(422, str(exc)) from exc
     _write_config(merged)
     return merged
 
@@ -1399,7 +1418,7 @@ def _parse_openai_sse_line(line: str) -> str | None:
     line = line.strip()
     if not line or not line.startswith("data:"):
         return None
-    data = line[len("data:"):].strip()
+    data = line[len("data:") :].strip()
     if not data or data == "[DONE]":
         return None
     try:
@@ -1433,10 +1452,10 @@ async def _stream_local_chat(
                     if txt:
                         yield txt.encode()
     except httpx.ConnectError as exc:
-        raise RuntimeError(f"local backend unreachable: {type(exc).__name__}")
+        raise RuntimeError(f"local backend unreachable: {type(exc).__name__}") from exc
     except httpx.HTTPError as exc:
         # reached the server but the stream failed (e.g. the model couldn't load)
-        raise RuntimeError(f"local backend connection failed: {type(exc).__name__}")
+        raise RuntimeError(f"local backend connection failed: {type(exc).__name__}") from exc
 
 
 # ----------------------------- local model manager (PP-20) -----------------------------
@@ -1508,7 +1527,9 @@ async def _ollama_pull_stream(name: str) -> AsyncIterator[bytes]:
         async with httpx.AsyncClient(timeout=timeout) as c:
             async with c.stream("POST", url, json={"name": name, "stream": True}) as resp:
                 if resp.status_code != 200:
-                    yield (json.dumps({"status": "error", "detail": f"HTTP {resp.status_code}"}) + "\n").encode()
+                    yield (
+                        json.dumps({"status": "error", "detail": f"HTTP {resp.status_code}"}) + "\n"
+                    ).encode()
                     return
                 async for line in resp.aiter_lines():
                     line = line.strip()
@@ -1523,7 +1544,9 @@ async def _ollama_pull_stream(name: str) -> AsyncIterator[bytes]:
                         saw_terminal = True
                     yield (json.dumps(frame) + "\n").encode()
     except httpx.HTTPError as exc:
-        yield (json.dumps({"status": "error", "detail": f"unreachable: {type(exc).__name__}"}) + "\n").encode()
+        yield (
+            json.dumps({"status": "error", "detail": f"unreachable: {type(exc).__name__}"}) + "\n"
+        ).encode()
         return
     if not saw_terminal:
         yield (json.dumps({"status": "success"}) + "\n").encode()
@@ -1560,14 +1583,16 @@ def local_models() -> dict[str, Any]:
     models = []
     for m in data.get("models") or []:
         det = m.get("details") or {}
-        models.append({
-            "name": m.get("name"),
-            "size_bytes": m.get("size"),
-            "family": det.get("family"),
-            "params": det.get("parameter_size"),
-            "quant": det.get("quantization_level"),
-            "modified": m.get("modified_at"),
-        })
+        models.append(
+            {
+                "name": m.get("name"),
+                "size_bytes": m.get("size"),
+                "family": det.get("family"),
+                "params": det.get("parameter_size"),
+                "quant": det.get("quantization_level"),
+                "modified": m.get("modified_at"),
+            }
+        )
     return {"models": models}
 
 
@@ -1620,15 +1645,17 @@ def recommend_models(hw: dict[str, Any], *, direct: bool = False) -> dict[str, A
     for m in MODEL_CATALOG:
         est = _est_q4_gb(m["params_b"])
         fits = est <= budget
-        candidates.append({
-            "model": m["model"],
-            "role": m["role"],
-            "est_gb": est,
-            "fits": fits,
-            "rationale": (
-                f"~{est} GB (Q4) {'fits' if fits else 'exceeds'} your ~{budget} GB {basis} budget"
-            ),
-        })
+        candidates.append(
+            {
+                "model": m["model"],
+                "role": m["role"],
+                "est_gb": est,
+                "fits": fits,
+                "rationale": (
+                    f"~{est} GB (Q4) {'fits' if fits else 'exceeds'} your ~{budget} GB {basis} budget"
+                ),
+            }
+        )
     fitting = [c for c in candidates if c["fits"]]
     recommended = None
     if fitting:
@@ -1658,8 +1685,14 @@ def _read_meminfo() -> tuple[float | None, float | None]:
 def _probe_nvidia(timeout: float = 3.0) -> list[dict[str, Any]]:
     try:
         out = subprocess.run(
-            ["nvidia-smi", "--query-gpu=name,memory.total,memory.free", "--format=csv,noheader,nounits"],
-            capture_output=True, text=True, timeout=timeout,
+            [
+                "nvidia-smi",
+                "--query-gpu=name,memory.total,memory.free",
+                "--format=csv,noheader,nounits",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
         )
         if out.returncode != 0:
             return []
@@ -1668,11 +1701,13 @@ def _probe_nvidia(timeout: float = 3.0) -> list[dict[str, Any]]:
             parts = [p.strip() for p in line.split(",")]
             if len(parts) >= 3:
                 try:
-                    gpus.append({
-                        "name": parts[0],
-                        "vram_total_gb": round(float(parts[1]) / 1024, 1),
-                        "vram_free_gb": round(float(parts[2]) / 1024, 1),
-                    })
+                    gpus.append(
+                        {
+                            "name": parts[0],
+                            "vram_total_gb": round(float(parts[1]) / 1024, 1),
+                            "vram_free_gb": round(float(parts[2]) / 1024, 1),
+                        }
+                    )
                 except ValueError:
                     continue
         return gpus
@@ -1684,7 +1719,9 @@ def _probe_amd(timeout: float = 3.0) -> list[dict[str, Any]]:
     try:
         out = subprocess.run(
             ["rocm-smi", "--showmeminfo", "vram", "--json"],
-            capture_output=True, text=True, timeout=timeout,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
         )
         if out.returncode != 0:
             return []
@@ -1697,7 +1734,11 @@ def _probe_amd(timeout: float = 3.0) -> list[dict[str, Any]]:
             used = next((v for k, v in info.items() if "Used" in k), None)
             try:
                 tot = round(int(total) / 1024 / 1024 / 1024, 1) if total else None
-                free = round((int(total) - int(used)) / 1024 / 1024 / 1024, 1) if total and used else None
+                free = (
+                    round((int(total) - int(used)) / 1024 / 1024 / 1024, 1)
+                    if total and used
+                    else None
+                )
             except (TypeError, ValueError):
                 tot = free = None
             gpus.append({"name": card, "vram_total_gb": tot, "vram_free_gb": free})
@@ -1910,8 +1951,14 @@ async def _stream_claude_cli(
     prompt: str, model: str | None, system: str, env: dict[str, str]
 ) -> AsyncIterator[bytes]:
     cmd = [
-        CLAUDE, "-p", "--output-format", "stream-json", "--include-partial-messages",
-        "--verbose", "--append-system-prompt", system,
+        CLAUDE,
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--include-partial-messages",
+        "--verbose",
+        "--append-system-prompt",
+        system,
     ]
     if model:
         cmd += ["--model", model]
@@ -1997,7 +2044,7 @@ async def chat(req: ChatReq) -> StreamingResponse:
     try:
         backend = _select_chat_backend(req)
     except ValueError as exc:
-        raise HTTPException(422, str(exc))
+        raise HTTPException(422, str(exc)) from exc
 
     cfg = _read_config()
     system = _effective_chat_system(cfg, backend)
@@ -2017,9 +2064,11 @@ async def chat(req: ChatReq) -> StreamingResponse:
             except RuntimeError as exc:
                 yield f"[local backend error] {exc}".encode()
     elif backend == "codex":
+
         def inner() -> AsyncIterator[bytes]:
             return _stream_codex_cli(_build_chat_prompt(req.messages), req.model, system, chat_env)
     else:
+
         def inner() -> AsyncIterator[bytes]:
             return _stream_claude_cli(_build_chat_prompt(req.messages), req.model, system, chat_env)
 
@@ -2032,3 +2081,222 @@ async def chat(req: ChatReq) -> StreamingResponse:
     return StreamingResponse(stream, media_type="text/plain; charset=utf-8")
 
 
+# ============================ VPN manager (THM/HTB/OpenVPN) ============================
+# Connects the agent's WSL network to a lab VPN so pentestgpt-agent can reach attack boxes.
+# OpenVPN runs here (in WSL, the same network namespace as the agent). Root for the tun
+# device comes from a *scoped, passwordless* sudoers rule installed once by
+# scripts/vpn-setup.sh — this code never sees or handles a password. One active tunnel at a
+# time (v1). Uploaded .ovpn profiles live under the runs parent at 0600 and are never logged.
+
+OPENVPN_BIN = os.environ.get("OPENVPN_BIN", "/usr/sbin/openvpn")
+VPN_IFACE = os.environ.get("PWNPILOT_VPN_IFACE", "tun0")
+_MAX_OVPN_BYTES = 2_000_000
+
+# Runtime handle for the openvpn process we launched, and what it was launched for.
+_vpn_proc: subprocess.Popen[bytes] | None = None
+_vpn_meta: dict[str, Any] = {"config": None, "since": None}
+
+
+def _vpn_dir() -> Path:
+    """Where uploaded .ovpn configs + the openvpn log live (relocatable in tests)."""
+    override = os.environ.get("PWNPILOT_VPN_DIR")
+    if override:
+        return Path(override).expanduser()
+    return RUNS_DIR.parent / "vpn"
+
+
+def _vpn_config_path(name: str) -> Path:
+    """Resolve a stored config by name, rejecting any path traversal."""
+    safe = Path(name).name
+    if not name or safe != name or not safe.endswith(".ovpn") or safe == ".ovpn":
+        raise ValueError("invalid config name")
+    return _vpn_dir() / safe
+
+
+def _list_vpn_configs() -> list[str]:
+    d = _vpn_dir()
+    if not d.is_dir():
+        return []
+    return sorted(p.name for p in d.glob("*.ovpn"))
+
+
+def _looks_like_ovpn(text: str) -> bool:
+    """A light sanity check that an upload is actually an OpenVPN profile."""
+    low = text.lower()
+    return any(m in low for m in ("remote ", "dev tun", "<ca>", "\nclient", "proto "))
+
+
+def _save_vpn_config(name: str, data: bytes) -> str:
+    if len(data) > _MAX_OVPN_BYTES:
+        raise ValueError("config file too large")
+    safe = Path(name or "lab.ovpn").name
+    if not safe.endswith(".ovpn"):
+        safe += ".ovpn"
+    if safe != Path(safe).name or safe == ".ovpn":
+        raise ValueError("invalid config name")
+    text = data.decode("utf-8", errors="replace")
+    if not _looks_like_ovpn(text):
+        raise ValueError("file does not look like an OpenVPN (.ovpn) config")
+    d = _vpn_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    p = d / safe
+    p.write_bytes(data)
+    with contextlib.suppress(OSError):
+        os.chmod(p, 0o600)
+    return safe
+
+
+def _openvpn_installed() -> bool:
+    return Path(OPENVPN_BIN).exists() or shutil.which("openvpn") is not None
+
+
+def _tun_ip(iface: str | None = None) -> str | None:
+    """The IPv4 address assigned to the VPN interface, or None if it's not up."""
+    iface = iface or VPN_IFACE
+    try:
+        out = subprocess.run(
+            ["ip", "-j", "addr", "show", iface],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except Exception:
+        return None
+    if out.returncode != 0:
+        return None
+    try:
+        for item in json.loads(out.stdout or "[]"):
+            for a in item.get("addr_info", []):
+                if a.get("family") == "inet":
+                    return a.get("local")
+    except Exception:
+        return None
+    return None
+
+
+def _vpn_log_tail(n: int = 12) -> list[str]:
+    p = _vpn_dir() / "openvpn.log"
+    if not p.exists():
+        return []
+    try:
+        return p.read_text(errors="replace").splitlines()[-n:]
+    except Exception:
+        return []
+
+
+def _openvpn_argv(cfg: Path, log_path: Path) -> list[str]:
+    """Argv for launching openvpn under the scoped passwordless sudo rule."""
+    return [
+        "sudo",
+        "-n",
+        OPENVPN_BIN,
+        "--config",
+        str(cfg),
+        "--log",
+        str(log_path),
+        "--daemon",
+    ]
+
+
+def _vpn_disconnect() -> dict[str, Any]:
+    global _vpn_proc, _vpn_meta
+    # openvpn runs as root (via sudo), so our Popen handle may be the sudo shim;
+    # stop the actual daemon by pattern under the same scoped sudo rule.
+    with contextlib.suppress(Exception):
+        subprocess.run(["sudo", "-n", "pkill", "-f", "openvpn --config"], timeout=5)
+    if _vpn_proc is not None:
+        with contextlib.suppress(Exception):
+            _vpn_proc.terminate()
+    _vpn_proc = None
+    _vpn_meta = {"config": None, "since": None}
+    return {"ok": True}
+
+
+def _vpn_connect(name: str) -> None:
+    global _vpn_proc, _vpn_meta
+    if not _openvpn_installed():
+        raise ValueError("openvpn is not installed — run scripts/vpn-setup.sh")
+    cfg = _vpn_config_path(name)
+    if not cfg.exists():
+        raise ValueError("config not found")
+    _vpn_disconnect()
+    log_path = _vpn_dir() / "openvpn.log"
+    with contextlib.suppress(OSError):
+        log_path.write_text("")
+    _vpn_proc = subprocess.Popen(
+        _openvpn_argv(cfg, log_path),
+        cwd=str(_vpn_dir()),
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    _vpn_meta = {"config": name, "since": time.time()}
+
+
+def _vpn_status() -> dict[str, Any]:
+    tun_ip = _tun_ip()
+    connected = tun_ip is not None
+    return {
+        "installed": _openvpn_installed(),
+        "connected": connected,
+        "config": _vpn_meta["config"],
+        "tun_ip": tun_ip,
+        "iface": VPN_IFACE,
+        "since": _vpn_meta["since"] if connected else None,
+        "log_tail": _vpn_log_tail(),
+    }
+
+
+class VpnUploadReq(BaseModel):
+    name: str
+    content: str
+
+
+class VpnConnectReq(BaseModel):
+    name: str
+
+
+@app.get("/api/vpn/status")
+def vpn_status() -> dict[str, Any]:
+    return _vpn_status()
+
+
+@app.get("/api/vpn/configs")
+def vpn_configs() -> dict[str, Any]:
+    return {"configs": _list_vpn_configs()}
+
+
+@app.post("/api/vpn/upload")
+def vpn_upload(req: VpnUploadReq) -> dict[str, Any]:
+    try:
+        saved = _save_vpn_config(req.name, req.content.encode("utf-8"))
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return {"ok": True, "name": saved}
+
+
+@app.post("/api/vpn/connect")
+def vpn_connect(req: VpnConnectReq) -> dict[str, Any]:
+    try:
+        _vpn_connect(req.name)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return {"ok": True}
+
+
+@app.post("/api/vpn/disconnect")
+def vpn_disconnect() -> dict[str, Any]:
+    return _vpn_disconnect()
+
+
+@app.delete("/api/vpn/configs/{name}")
+def vpn_delete_config(name: str) -> dict[str, Any]:
+    try:
+        p = _vpn_config_path(name)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    if _vpn_meta.get("config") == p.name:
+        _vpn_disconnect()
+    with contextlib.suppress(OSError):
+        p.unlink()
+    return {"ok": True}

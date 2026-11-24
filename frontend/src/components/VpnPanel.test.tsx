@@ -1,0 +1,89 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { VpnPanel } from './VpnPanel'
+import type { VpnStatus } from '../api/types'
+
+function json(body: unknown) {
+  return new Response(JSON.stringify(body), {
+    status: 200,
+    headers: { 'Content-Type': 'application/json' },
+  })
+}
+
+function mockVpn(opts: {
+  status: VpnStatus
+  configs: string[]
+  onConnect?: (body: unknown) => void
+  onDisconnect?: () => void
+}) {
+  return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const url = typeof input === 'string' ? input : ((input as Request).url ?? String(input))
+    if (url.endsWith('/api/vpn/status')) return json(opts.status)
+    if (url.endsWith('/api/vpn/configs')) return json({ configs: opts.configs })
+    if (url.endsWith('/api/vpn/connect')) {
+      if (init?.body) opts.onConnect?.(JSON.parse(String(init.body)))
+      return json({ ok: true })
+    }
+    if (url.endsWith('/api/vpn/disconnect')) {
+      opts.onDisconnect?.()
+      return json({ ok: true })
+    }
+    return json({ ok: true })
+  })
+}
+
+const DISCONNECTED: VpnStatus = {
+  installed: true,
+  connected: false,
+  config: null,
+  tun_ip: null,
+  iface: 'tun0',
+  since: null,
+  log_tail: [],
+}
+const CONNECTED: VpnStatus = {
+  installed: true,
+  connected: true,
+  config: 'thm.ovpn',
+  tun_ip: '10.8.0.5',
+  iface: 'tun0',
+  since: 1000,
+  log_tail: [],
+}
+
+afterEach(() => vi.restoreAllMocks())
+
+describe('VpnPanel', () => {
+  it('shows disconnected and lists saved profiles', async () => {
+    mockVpn({ status: DISCONNECTED, configs: ['thm.ovpn', 'htb.ovpn'] })
+    render(<VpnPanel />)
+    await waitFor(() => expect(screen.getByText('Disconnected')).toBeInTheDocument())
+    expect(screen.getByText('thm.ovpn')).toBeInTheDocument()
+    expect(screen.getByText('htb.ovpn')).toBeInTheDocument()
+  })
+
+  it('shows the setup banner when OpenVPN is not installed', async () => {
+    mockVpn({ status: { ...DISCONNECTED, installed: false }, configs: [] })
+    render(<VpnPanel />)
+    await waitFor(() => expect(screen.getByText(/OpenVPN isn't set up/i)).toBeInTheDocument())
+  })
+
+  it('connects a selected profile', async () => {
+    const onConnect = vi.fn()
+    mockVpn({ status: DISCONNECTED, configs: ['thm.ovpn'], onConnect })
+    render(<VpnPanel />)
+    await waitFor(() => screen.getByText('thm.ovpn'))
+    await userEvent.click(screen.getByRole('button', { name: /connect/i }))
+    await waitFor(() => expect(onConnect).toHaveBeenCalledWith({ name: 'thm.ovpn' }))
+  })
+
+  it('shows the lab IP and a disconnect control when connected', async () => {
+    const onDisconnect = vi.fn()
+    mockVpn({ status: CONNECTED, configs: ['thm.ovpn'], onDisconnect })
+    render(<VpnPanel />)
+    await waitFor(() => expect(screen.getByText('10.8.0.5')).toBeInTheDocument())
+    await userEvent.click(screen.getByRole('button', { name: /disconnect/i }))
+    await waitFor(() => expect(onDisconnect).toHaveBeenCalled())
+  })
+})

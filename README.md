@@ -85,6 +85,21 @@ cd ~/pwnpilot
 
 Both services bind to **127.0.0.1 only** — reach them through an SSH tunnel, never expose them.
 
+## Lab VPN (TryHackMe / HackTheBox / OpenVPN)
+
+To let the agent reach lab attack boxes, connect a provider's VPN from the UI
+(**Settings → Network / VPN**): upload the `.ovpn`, click **Connect**, and the sidebar shows
+your assigned lab IP. The tunnel runs where the agent runs (the backend host / WSL).
+
+One-time setup (installs OpenVPN + a *scoped* passwordless sudo rule for it only):
+
+```bash
+sudo bash scripts/vpn-setup.sh
+```
+
+`.ovpn` profiles are stored at `0600` under the runs dir and are git-ignored. Only connect to
+labs you are authorized to use.
+
 ## Security
 
 - Binds to localhost; use an SSH tunnel. **Do not** expose ports 8800/5173 to a network.

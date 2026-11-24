@@ -1,0 +1,176 @@
+"""VPN manager tests — fully offline.
+
+Never installs or runs openvpn, never touches the network: subprocess is mocked and
+every .ovpn lives under a temp dir. Same safety contract as the rest of the suite.
+"""
+
+from __future__ import annotations
+
+import os
+import types
+from pathlib import Path
+
+import app as appmod
+import pytest
+
+SAMPLE_OVPN = (
+    "client\n"
+    "dev tun\n"
+    "proto udp\n"
+    "remote vpn.example.com 1194\n"
+    "<ca>\n-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n</ca>\n"
+)
+
+
+@pytest.fixture(autouse=True)
+def _reset_vpn():
+    appmod._vpn_proc = None
+    appmod._vpn_meta = {"config": None, "since": None}
+    yield
+    appmod._vpn_proc = None
+    appmod._vpn_meta = {"config": None, "since": None}
+
+
+def _ns(returncode=0, stdout=""):
+    return types.SimpleNamespace(returncode=returncode, stdout=stdout)
+
+
+# ----------------------------- config store -----------------------------
+def test_save_list_delete(runs_dir):
+    name = appmod._save_vpn_config("thm.ovpn", SAMPLE_OVPN.encode())
+    assert name == "thm.ovpn"
+    assert appmod._list_vpn_configs() == ["thm.ovpn"]
+    p = appmod._vpn_config_path("thm.ovpn")
+    assert p.exists()
+    if os.name == "posix":
+        assert (p.stat().st_mode & 0o777) == 0o600
+    p.unlink()
+    assert appmod._list_vpn_configs() == []
+
+
+def test_save_appends_extension(runs_dir):
+    assert appmod._save_vpn_config("htb", SAMPLE_OVPN.encode()) == "htb.ovpn"
+
+
+def test_save_rejects_non_ovpn_content(runs_dir):
+    with pytest.raises(ValueError):
+        appmod._save_vpn_config("bad.ovpn", b"just some random text\nnot a vpn\n")
+
+
+def test_save_rejects_too_large(runs_dir):
+    blob = b"remote x\n" + b"A" * (appmod._MAX_OVPN_BYTES + 1)
+    with pytest.raises(ValueError):
+        appmod._save_vpn_config("big.ovpn", blob)
+
+
+def test_config_path_rejects_traversal(runs_dir):
+    for bad in ["../evil.ovpn", "a/b.ovpn", "evil", "/etc/passwd", ".ovpn"]:
+        with pytest.raises(ValueError):
+            appmod._vpn_config_path(bad)
+
+
+# ----------------------------- argv / parsing -----------------------------
+def test_openvpn_argv_shape():
+    argv = appmod._openvpn_argv(Path("/tmp/x.ovpn"), Path("/tmp/l.log"))
+    assert argv[:2] == ["sudo", "-n"]
+    assert appmod.OPENVPN_BIN in argv
+    assert "--config" in argv and "--daemon" in argv
+
+
+def test_tun_ip_parses(monkeypatch):
+    sample = '[{"ifname":"tun0","addr_info":[{"family":"inet","local":"10.8.0.5"}]}]'
+    monkeypatch.setattr(appmod.subprocess, "run", lambda *a, **k: _ns(0, sample))
+    assert appmod._tun_ip("tun0") == "10.8.0.5"
+
+
+def test_tun_ip_none_when_down(monkeypatch):
+    monkeypatch.setattr(appmod.subprocess, "run", lambda *a, **k: _ns(1, ""))
+    assert appmod._tun_ip("tun0") is None
+
+
+# ----------------------------- connect / disconnect -----------------------------
+def test_connect_spawns_openvpn(runs_dir, monkeypatch):
+    appmod._save_vpn_config("thm.ovpn", SAMPLE_OVPN.encode())
+    monkeypatch.setattr(appmod, "_openvpn_installed", lambda: True)
+    monkeypatch.setattr(appmod.subprocess, "run", lambda *a, **k: _ns(0, "[]"))
+    captured: dict = {}
+
+    class FakePopen:
+        def __init__(self, argv, **kw):
+            captured["argv"] = argv
+            captured["kw"] = kw
+            self.pid = 999
+
+        def terminate(self):
+            pass
+
+    monkeypatch.setattr(appmod.subprocess, "Popen", FakePopen)
+    appmod._vpn_connect("thm.ovpn")
+    assert captured["argv"][2] == appmod.OPENVPN_BIN
+    assert "thm.ovpn" in " ".join(captured["argv"])
+    assert captured["kw"].get("start_new_session") is True
+    assert appmod._vpn_meta["config"] == "thm.ovpn"
+
+
+def test_connect_requires_install(runs_dir, monkeypatch):
+    monkeypatch.setattr(appmod, "_openvpn_installed", lambda: False)
+    with pytest.raises(ValueError):
+        appmod._vpn_connect("thm.ovpn")
+
+
+def test_connect_missing_config(runs_dir, monkeypatch):
+    monkeypatch.setattr(appmod, "_openvpn_installed", lambda: True)
+    monkeypatch.setattr(appmod.subprocess, "run", lambda *a, **k: _ns(0, "[]"))
+    with pytest.raises(ValueError):
+        appmod._vpn_connect("nope.ovpn")
+
+
+def test_disconnect_clears_state(runs_dir, monkeypatch):
+    monkeypatch.setattr(appmod.subprocess, "run", lambda *a, **k: _ns(0, ""))
+    appmod._vpn_meta = {"config": "x.ovpn", "since": 1.0}
+    assert appmod._vpn_disconnect()["ok"] is True
+    assert appmod._vpn_meta["config"] is None
+
+
+# ----------------------------- endpoints -----------------------------
+def test_vpn_endpoints_flow(client, monkeypatch):
+    r = client.post("/api/vpn/upload", json={"name": "thm.ovpn", "content": SAMPLE_OVPN})
+    assert r.status_code == 200 and r.json()["name"] == "thm.ovpn"
+
+    assert client.get("/api/vpn/configs").json()["configs"] == ["thm.ovpn"]
+
+    monkeypatch.setattr(appmod, "_tun_ip", lambda iface=None: None)
+    assert client.get("/api/vpn/status").json()["connected"] is False
+
+    monkeypatch.setattr(appmod, "_openvpn_installed", lambda: True)
+    monkeypatch.setattr(appmod.subprocess, "run", lambda *a, **k: _ns(0, "[]"))
+
+    class FakePopen:
+        def __init__(self, *a, **k):
+            self.pid = 1
+
+        def terminate(self):
+            pass
+
+    monkeypatch.setattr(appmod.subprocess, "Popen", FakePopen)
+    assert client.post("/api/vpn/connect", json={"name": "thm.ovpn"}).status_code == 200
+    assert appmod._vpn_meta["config"] == "thm.ovpn"
+
+    monkeypatch.setattr(appmod, "_tun_ip", lambda iface=None: "10.8.0.5")
+    st = client.get("/api/vpn/status").json()
+    assert st["connected"] is True and st["tun_ip"] == "10.8.0.5"
+
+    assert client.post("/api/vpn/disconnect").status_code == 200
+    assert client.delete("/api/vpn/configs/thm.ovpn").status_code == 200
+    assert client.get("/api/vpn/configs").json()["configs"] == []
+
+
+def test_upload_rejects_junk(client):
+    r = client.post("/api/vpn/upload", json={"name": "x.ovpn", "content": "hello world"})
+    assert r.status_code == 422
+
+
+def test_connect_unknown_config_422(client, monkeypatch):
+    monkeypatch.setattr(appmod, "_openvpn_installed", lambda: True)
+    monkeypatch.setattr(appmod.subprocess, "run", lambda *a, **k: _ns(0, "[]"))
+    assert client.post("/api/vpn/connect", json={"name": "nope.ovpn"}).status_code == 422

@@ -23,6 +23,7 @@ import type {
   SettingsUpdate,
   SmokeTestResult,
   StreamMessage,
+  VpnStatus,
 } from './types'
 
 export const API_BASE = '/api'
@@ -135,6 +136,20 @@ export const api = {
   localHardware: () => req<Hardware>('/local/hardware'),
   localRecommend: (direct = false) =>
     req<Recommendation>(`/local/recommend?direct=${direct ? 'true' : 'false'}`),
+
+  // VPN manager (Phase 5) — THM/HTB/OpenVPN
+  vpnStatus: () => req<VpnStatus>('/vpn/status'),
+  vpnConfigs: () => req<{ configs: string[] }>('/vpn/configs').then((r) => r.configs),
+  vpnUpload: (name: string, content: string) =>
+    req<{ ok: boolean; name: string }>('/vpn/upload', {
+      method: 'POST',
+      body: JSON.stringify({ name, content }),
+    }),
+  vpnConnect: (name: string) =>
+    req<{ ok: boolean }>('/vpn/connect', { method: 'POST', body: JSON.stringify({ name }) }),
+  vpnDisconnect: () => req<{ ok: boolean }>('/vpn/disconnect', { method: 'POST' }),
+  vpnDeleteConfig: (name: string) =>
+    req<{ ok: boolean }>(`/vpn/configs/${encodeURIComponent(name)}`, { method: 'DELETE' }),
 }
 
 // --- SSE stream helper for a run's live transcript ---

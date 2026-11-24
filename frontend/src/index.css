@@ -248,3 +248,20 @@ h1 { font-size: 20px; font-weight: 600; margin: 0 0 12px; }
 @media (max-width: 720px) {
   .sidebar { display: none; }
 }
+
+/* VPN connected indicator in the sidebar footer (Phase 5 · VPN-05) */
+.sb-vpn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--accent-border-glow);
+  background: var(--accent-glow);
+  color: var(--text);
+  font-size: 12px;
+  margin-bottom: 8px;
+}
+.sb-vpn-label { font-weight: 600; }
+.sb-vpn-ip { font-family: var(--font-mono); color: var(--accent); margin-left: auto; }
