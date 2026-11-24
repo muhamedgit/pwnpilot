@@ -12,6 +12,7 @@ Communication with the UI is file-based, under the run directory:
 Env (set by the backend when spawning the agent):
   PGPT_RUN_ID, PGPT_RUNS_DIR, PGPT_WORKDIR
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -177,18 +178,23 @@ async def _exec_shell(command: str) -> str:
     cwd = os.environ.get("PGPT_WORKDIR") or os.path.expanduser("~")
     try:
         proc = await asyncio.create_subprocess_shell(
-            command, cwd=cwd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+            command,
+            cwd=cwd,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
         )
         out, _ = await asyncio.wait_for(proc.communicate(), timeout=1800)
         text = out.decode("utf-8", "replace")
         return f"$ {command}\n{text}\n[exit {proc.returncode}]"
-    except asyncio.TimeoutError:
+    except TimeoutError:
         return f"[TIMEOUT] command exceeded 30 min: {command}"
     except Exception as exc:
         return f"[ERROR] {exc}"
 
 
-@REGISTRY.tool(description="Request operator approval, then execute a shell command on the attack host. Use this for EVERY command; it blocks until the operator approves or denies.")
+@REGISTRY.tool(
+    description="Request operator approval, then execute a shell command on the attack host. Use this for EVERY command; it blocks until the operator approves or denies."
+)
 async def run_command(command: str, description: str = "") -> str:
     """Approve-then-run a shell command.
 
@@ -205,19 +211,34 @@ async def run_command(command: str, description: str = "") -> str:
 
     # Stealth: quiet commands run without the operator in the loop.
     if mode == "stealth" and gate["autorun"]:
-        _append({
-            "id": item_id, "type": "approval", "command": command,
-            "description": description, "ts": time.time(), "status": "auto",
-            "rule_hint": rule_hint, "gate_reason": None, "gate_rule": None,
-        })
+        _append(
+            {
+                "id": item_id,
+                "type": "approval",
+                "command": command,
+                "description": description,
+                "ts": time.time(),
+                "status": "auto",
+                "rule_hint": rule_hint,
+                "gate_reason": None,
+                "gate_rule": None,
+            }
+        )
         return await _exec_shell(command)
 
-    _append({
-        "id": item_id, "type": "approval", "command": command,
-        "description": description, "ts": time.time(), "status": "pending",
-        "rule_hint": rule_hint,
-        "gate_reason": gate["reason"], "gate_rule": gate["rule"],
-    })
+    _append(
+        {
+            "id": item_id,
+            "type": "approval",
+            "command": command,
+            "description": description,
+            "ts": time.time(),
+            "status": "pending",
+            "rule_hint": rule_hint,
+            "gate_reason": gate["reason"],
+            "gate_rule": gate["rule"],
+        }
+    )
     dec = await _wait(item_id)
     if dec.get("action") != "approve":
         note = dec.get("note") or "denied by operator"
@@ -226,19 +247,28 @@ async def run_command(command: str, description: str = "") -> str:
     return await _exec_shell(edited)
 
 
-@REGISTRY.tool(description="Ask the human operator a question and wait for their answer. Use when you need a decision, scope clarification, credentials, or guidance.")
+@REGISTRY.tool(
+    description="Ask the human operator a question and wait for their answer. Use when you need a decision, scope clarification, credentials, or guidance."
+)
 async def ask_human(question: str) -> str:
     """Pause and ask the operator a free-text question; returns their answer."""
     item_id = "q-" + uuid.uuid4().hex[:10]
-    _append({
-        "id": item_id, "type": "question", "question": question,
-        "ts": time.time(), "status": "pending",
-    })
+    _append(
+        {
+            "id": item_id,
+            "type": "question",
+            "question": question,
+            "ts": time.time(),
+            "status": "pending",
+        }
+    )
     dec = await _wait(item_id)
     return dec.get("answer") or dec.get("note") or "(no answer provided)"
 
 
-@REGISTRY.tool(description="Record a security finding as you discover it. It is saved to the engagement's findings list (status 'open') for the operator to triage. Provide a clear title and an accurate severity (critical|high|medium|low).")
+@REGISTRY.tool(
+    description="Record a security finding as you discover it. It is saved to the engagement's findings list (status 'open') for the operator to triage. Provide a clear title and an accurate severity (critical|high|medium|low)."
+)
 def record_finding(
     title: str,
     severity: str = "medium",

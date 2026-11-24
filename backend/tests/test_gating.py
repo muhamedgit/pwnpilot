@@ -5,6 +5,7 @@ full command string, deny-wins. It never auto-runs or auto-denies anything — i
 only annotates the approval card with a hint. These table-tests exercise it
 directly (the only seam that matters here).
 """
+
 from __future__ import annotations
 
 import importlib.util
@@ -114,17 +115,31 @@ def test_classify_command_matches_full_command_string():
         # quiet command, no rules: auto-runs
         ("whoami", [], [], [], {"autorun": True, "reason": None, "rule": None}),
         # noisy match: gated to the operator with reason "noisy"
-        ("nmap -T4 10.0.0.1", [], [], ["*nmap *-T4*"],
-         {"autorun": False, "reason": "noisy", "rule": "*nmap *-T4*"}),
+        (
+            "nmap -T4 10.0.0.1",
+            [],
+            [],
+            ["*nmap *-T4*"],
+            {"autorun": False, "reason": "noisy", "rule": "*nmap *-T4*"},
+        ),
         # deny match gates and wins over noisy (deny checked first)
-        ("rm -rf /", [], ["rm -rf*"], ["rm*"],
-         {"autorun": False, "reason": "deny", "rule": "rm -rf*"}),
+        (
+            "rm -rf /",
+            [],
+            ["rm -rf*"],
+            ["rm*"],
+            {"autorun": False, "reason": "deny", "rule": "rm -rf*"},
+        ),
         # allow rule is advisory only — it does NOT force auto-run past a noisy match
-        ("nmap -T4 x", ["nmap*"], [], ["*-T4*"],
-         {"autorun": False, "reason": "noisy", "rule": "*-T4*"}),
+        (
+            "nmap -T4 x",
+            ["nmap*"],
+            [],
+            ["*-T4*"],
+            {"autorun": False, "reason": "noisy", "rule": "*-T4*"},
+        ),
         # quiet command with an allow hint still auto-runs
-        ("nmap -sV x", ["nmap*"], [], ["*-T4*"],
-         {"autorun": True, "reason": None, "rule": None}),
+        ("nmap -sV x", ["nmap*"], [], ["*-T4*"], {"autorun": True, "reason": None, "rule": None}),
     ],
 )
 def test_gate_command(command, allow, deny, noisy, expected):

@@ -3,6 +3,7 @@
 Config lives at RUNS_DIR.parent / "pwnpilot.config.json"; the runs_dir fixture
 points RUNS_DIR at a temp dir, so these exercise real files (no I/O mocking).
 """
+
 from __future__ import annotations
 
 import json
@@ -108,6 +109,6 @@ def test_read_config_keeps_valid_fields_when_one_invalid(runs_dir):
         encoding="utf-8",
     )
     cfg = appmod._read_config()
-    assert cfg["control"] == "approval"       # invalid field reverts to default
+    assert cfg["control"] == "approval"  # invalid field reverts to default
     assert cfg["out_of_scope"] == "10.0.0.5"  # valid fields preserved
     assert cfg["max_decisions"] == 7

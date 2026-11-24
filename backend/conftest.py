@@ -4,6 +4,7 @@ Tests NEVER launch a real agent or touch a target: the launch endpoint's
 subprocess.Popen is replaced with a fake, and all run artifacts live under a
 temporary directory. This keeps the suite safe and offline.
 """
+
 from __future__ import annotations
 
 import sys

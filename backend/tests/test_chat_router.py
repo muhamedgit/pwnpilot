@@ -4,6 +4,7 @@ Streaming helpers are mocked so each backend path is asserted without a real CLI
 or network. Each fake yields a backend marker so the streamed body identifies the
 path taken.
 """
+
 from __future__ import annotations
 
 import app as appmod
@@ -22,7 +23,10 @@ def test_select_chat_backend_unknown_raises():
 
 
 def test_build_chat_prompt_format():
-    msgs = [appmod.ChatMsg(role="user", content="hi"), appmod.ChatMsg(role="assistant", content="yo")]
+    msgs = [
+        appmod.ChatMsg(role="user", content="hi"),
+        appmod.ChatMsg(role="assistant", content="yo"),
+    ]
     out = appmod._build_chat_prompt(msgs)
     assert out == "User: hi\n\nAssistant: yo\n\nAssistant:"
 
@@ -36,6 +40,7 @@ def mark_backends(monkeypatch):
     def fake_codex(prompt, model, system, env):
         async def g():
             yield b"CODEX"
+
         return g()
 
     async def fake_local(base, model, messages, system):

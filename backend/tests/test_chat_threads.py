@@ -3,10 +3,10 @@
 Threads live under {runs parent}/chats (the runs_dir fixture relocates it), so
 these exercise real files. Streaming backends are mocked.
 """
+
 from __future__ import annotations
 
 import app as appmod
-import pytest
 
 
 def test_create_list_get_roundtrip(client):

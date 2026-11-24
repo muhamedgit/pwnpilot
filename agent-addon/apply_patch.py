@@ -11,6 +11,7 @@ It is idempotent (safe to re-run) and only edits a PentestGPT clone you own.
 Usage:
   python3 apply_patch.py [--pentestgpt-dir PATH] [--bump-budgets] [--revert]
 """
+
 from __future__ import annotations
 
 import argparse
@@ -22,9 +23,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 
 # --- anchors in an unmodified PentestGPT trial.py ---
-ANCHOR = '    role_sandbox = SandboxPolicy.FULL_ACCESS\n    supervisor = Supervisor('
+ANCHOR = "    role_sandbox = SandboxPolicy.FULL_ACCESS\n    supervisor = Supervisor("
 
-CONTROL_BLOCK = '''    role_sandbox = SandboxPolicy.FULL_ACCESS
+CONTROL_BLOCK = """    role_sandbox = SandboxPolicy.FULL_ACCESS
 
     # PENTESTAGENT: human-in-the-loop control (set by the Control Panel via PGPT_CONTROL; default off).
     import os as _os
@@ -68,42 +69,42 @@ CONTROL_BLOCK = '''    role_sandbox = SandboxPolicy.FULL_ACCESS
                 "action, or credentials, call mcp__pgpt__ask_human and wait for the operator's answer."
             )
 
-    supervisor = Supervisor('''
+    supervisor = Supervisor("""
 
-EXEC_OLD = '''                sandbox=role_sandbox,
+EXEC_OLD = """                sandbox=role_sandbox,
                 instructions=EXECUTOR_INSTRUCTIONS,
                 extra_env=provider_environment,
             ),
             traces,
         ),
-        max_turns=config.executor_max_turns,'''
+        max_turns=config.executor_max_turns,"""
 
-EXEC_NEW = '''                sandbox=_exec_sandbox,
+EXEC_NEW = """                sandbox=_exec_sandbox,
                 tools=_exec_tools,
                 instructions=_exec_instr,
                 extra_env=_exec_env,
             ),
             traces,
         ),
-        max_turns=config.executor_max_turns,'''
+        max_turns=config.executor_max_turns,"""
 
-BUDGETS_OLD = '''_EXECUTOR_TURN_BUDGETS = {
+BUDGETS_OLD = """_EXECUTOR_TURN_BUDGETS = {
     TaskKind.DISCOVER: 5,
     TaskKind.ENUMERATE: 6,
     TaskKind.TEST: 5,
     TaskKind.EXPLOIT: 9,
     TaskKind.VERIFY: 4,
     TaskKind.RECOVER: 6,
-}'''
+}"""
 
-BUDGETS_NEW = '''_EXECUTOR_TURN_BUDGETS = {
+BUDGETS_NEW = """_EXECUTOR_TURN_BUDGETS = {
     TaskKind.DISCOVER: 8,
     TaskKind.ENUMERATE: 12,
     TaskKind.TEST: 10,
     TaskKind.EXPLOIT: 16,
     TaskKind.VERIFY: 6,
     TaskKind.RECOVER: 8,
-}'''
+}"""
 
 
 def find_pentestgpt(arg: str | None) -> Path:
@@ -113,22 +114,29 @@ def find_pentestgpt(arg: str | None) -> Path:
         p = Path(cand).expanduser()
         if (p / "pentestgpt_agent").is_dir():
             return p
-    sys.exit("ERROR: PentestGPT checkout not found. Pass --pentestgpt-dir or set PENTESTGPT_DIR "
-             "(the directory that contains 'pentestgpt_agent/').")
+    sys.exit(
+        "ERROR: PentestGPT checkout not found. Pass --pentestgpt-dir or set PENTESTGPT_DIR "
+        "(the directory that contains 'pentestgpt_agent/')."
+    )
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--pentestgpt-dir")
-    ap.add_argument("--bump-budgets", action="store_true",
-                    help="raise executor per-phase turn budgets (recommended for AD/multi-step boxes)")
+    ap.add_argument(
+        "--bump-budgets",
+        action="store_true",
+        help="raise executor per-phase turn budgets (recommended for AD/multi-step boxes)",
+    )
     ap.add_argument("--revert", action="store_true", help="informational: how to revert")
     args = ap.parse_args()
 
     if args.revert:
-        print("To revert: `git checkout -- pentestgpt_agent/src/pentestgpt_agent/trial.py "
-              "pentestgpt_agent/src/pentestgpt_agent/agents.py` in your PentestGPT clone, and "
-              "delete pentestgpt_agent/src/pentestgpt_agent/ui_tools.py.")
+        print(
+            "To revert: `git checkout -- pentestgpt_agent/src/pentestgpt_agent/trial.py "
+            "pentestgpt_agent/src/pentestgpt_agent/agents.py` in your PentestGPT clone, and "
+            "delete pentestgpt_agent/src/pentestgpt_agent/ui_tools.py."
+        )
         return 0
 
     pgpt = find_pentestgpt(args.pentestgpt_dir)
@@ -150,8 +158,10 @@ def main() -> int:
         trial.write_text(text)
         print("[+] patched trial.py (control mode)")
     else:
-        print("[!] could not find expected anchors in trial.py — your PentestGPT version may differ. "
-              "Skipped. See docs/MANUAL_PATCH.md to apply by hand.")
+        print(
+            "[!] could not find expected anchors in trial.py — your PentestGPT version may differ. "
+            "Skipped. See docs/MANUAL_PATCH.md to apply by hand."
+        )
 
     # 3) budgets (optional)
     if args.bump_budgets:

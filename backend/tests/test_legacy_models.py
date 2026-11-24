@@ -4,6 +4,7 @@ The models persist in .env (PGPT_REASONING_MODEL / PGPT_PARSING_MODEL); these
 tests prove they are forwarded into the launch and chat subprocess environments.
 No real process is spawned.
 """
+
 from __future__ import annotations
 
 import app as appmod

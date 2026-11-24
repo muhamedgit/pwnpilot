@@ -1,4 +1,5 @@
 """PP-23 — chat system-prompt resolver + Direct mode (model-side, local-only)."""
+
 from __future__ import annotations
 
 import app as appmod
