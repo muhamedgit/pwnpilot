@@ -1,0 +1,43 @@
+{
+  "updated": "2026-11-24",
+  "phases": [
+    {
+      "name": "Dev pipeline",
+      "tickets": [
+        { "id": "DEV-01", "title": "pyproject.toml (ruff + mypy, py311)", "status": "done" },
+        { "id": "DEV-02", "title": "Makefile targets (lint/test/build/dev)", "status": "done" },
+        { "id": "DEV-03", "title": "pre-commit hooks (ruff + oxlint)", "status": "done" },
+        { "id": "DEV-04", "title": "CI workflow (backend + frontend gates)", "status": "done" },
+        { "id": "DEV-05", "title": "Agent workflow + subagents + docs", "status": "done" },
+        { "id": "DEV-06", "title": "Dev launchers (dev.ps1, dev-wsl.ps1)", "status": "done" },
+        { "id": "DEV-07", "title": "WSL full stack: PentestGPT + backend", "status": "done" },
+        { "id": "DEV-08", "title": "Usage statusline (local .claude)", "status": "done" }
+      ]
+    },
+    {
+      "name": "VPN manager (Phase 5)",
+      "tickets": [
+        { "id": "VPN-01", "title": "Backend /api/vpn/* endpoints", "status": "done" },
+        { "id": "VPN-02", "title": "Scoped sudoers + vpn-setup.sh", "status": "done" },
+        { "id": "VPN-03", "title": "Config upload/store 0600 + validation", "status": "done" },
+        { "id": "VPN-04", "title": "Settings VPN panel (connect/disconnect)", "status": "done" },
+        { "id": "VPN-05", "title": "Sidebar connected indicator (lab IP)", "status": "done" },
+        { "id": "VPN-06", "title": "Offline tests (subprocess mocked)", "status": "done" },
+        { "id": "VPN-07", "title": "Reachability check (optional)", "status": "todo" }
+      ]
+    },
+    {
+      "name": "Ticketing panel",
+      "tickets": [
+        { "id": "TIX-01", "title": "Side-panel mod reading docs/tickets.json", "status": "doing" }
+      ]
+    },
+    {
+      "name": "Next up",
+      "tickets": [
+        { "id": "OPS-01", "title": "Run vpn-setup.sh to activate OpenVPN", "status": "todo" },
+        { "id": "OPS-02", "title": "Merge feat/dev-pipeline-and-vpn to main / PR", "status": "todo" }
+      ]
+    }
+  ]
+}
