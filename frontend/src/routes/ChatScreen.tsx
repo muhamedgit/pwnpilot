@@ -14,6 +14,7 @@ import {
   PencilIcon,
   StopIcon,
 } from '../components/icons'
+import { Markdown } from '../components/Markdown'
 import './screens.css'
 
 export function ChatScreen() {
@@ -307,7 +308,12 @@ function renderTurnEvents(events: StreamMessage[]) {
     const ev = events[i]
     switch (ev.kind) {
       case 'think':
-        if (ev.text?.trim()) out.push(<p className="agent-text" key={i}>{ev.text}</p>)
+        if (ev.text?.trim())
+          out.push(
+            <div className="agent-text" key={i}>
+              <Markdown text={ev.text} />
+            </div>,
+          )
         break
       case 'command': {
         const next = events[i + 1]
@@ -325,7 +331,12 @@ function renderTurnEvents(events: StreamMessage[]) {
         out.push(<TermCard key={i} output={ev.output} isError={ev.is_error} />)
         break
       case 'plan':
-        if (ev.summary) out.push(<p className="agent-text" key={i}>{ev.summary}</p>)
+        if (ev.summary)
+          out.push(
+            <div className="agent-text" key={i}>
+              <Markdown text={ev.summary} />
+            </div>,
+          )
         break
       case 'turn_end':
         out.push(

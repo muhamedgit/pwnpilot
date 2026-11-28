@@ -549,6 +549,7 @@ textarea.ne-input { min-height: 84px; resize: vertical; }
 .md-body { display: flex; flex-direction: column; gap: 10px; color: var(--text-body); min-width: 0; }
 .md-p { margin: 0; line-height: 1.6; white-space: normal; }
 .md-h { margin: 4px 0 0; font-weight: 600; }
+.md-list { margin: 0; padding-left: 20px; line-height: 1.6; display: flex; flex-direction: column; gap: 3px; }
 .md-code {
   font-family: var(--font-mono); font-size: 0.86em;
   background: var(--surface-active); border: 1px solid var(--border-inner);

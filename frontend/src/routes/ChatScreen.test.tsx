@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import userEvent from '@testing-library/user-event'
 import { ChatScreen } from './ChatScreen'
@@ -232,6 +232,37 @@ describe('ChatScreen (PP-02)', () => {
     expect(screen.getByPlaceholderText(/this run has ended/i)).toBeDisabled()
     // Stop is also disabled on a run that is no longer running.
     expect(screen.getByRole('button', { name: /stop run/i })).toBeDisabled()
+  })
+
+  it('renders agent think text as Markdown in the transcript (SENT-32)', async () => {
+    mockFetch()
+    // The jsdom setup replaces EventSource with a controllable stub that records
+    // its instances (see src/test/setup.ts).
+    const ES = globalThis.EventSource as unknown as {
+      instances: Array<{ emit: (t: string, d: unknown) => void }>
+    }
+    render(
+      <MemoryRouter initialEntries={['/runs/trial-1']}>
+        <Routes>
+          <Route path="/runs/:id" element={<ChatScreen />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    await screen.findByText('Scan ports')
+    // The run stream delivers a think event containing Markdown.
+    const es = ES.instances.at(-1)!
+    await act(async () => {
+      es.emit('message', {
+        kind: 'think',
+        text: 'Found **CVE-2021-41773** via `curl`:\n\n- check /cgi-bin\n- try path traversal',
+      })
+    })
+    // Bold, inline code and list items render as elements, not literal syntax.
+    const bold = await screen.findByText('CVE-2021-41773')
+    expect(bold.tagName).toBe('STRONG')
+    expect(screen.getByText('curl').tagName).toBe('CODE')
+    expect(screen.getByText('check /cgi-bin').closest('li')).not.toBeNull()
+    expect(screen.queryByText(/\*\*CVE-2021-41773\*\*/)).not.toBeInTheDocument()
   })
 
   it('shows the empty state when no run is selected', () => {
