@@ -94,6 +94,38 @@ describe('FindingsScreen (PP-06)', () => {
   })
 })
 
+describe('FindingsScreen loading state (SENT-37)', () => {
+  it('does not flash zero counts or the empty-state before findings load', async () => {
+    let release: (v: Finding[]) => void = () => {}
+    const gate = new Promise<Finding[]>((r) => {
+      release = r
+    })
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/findings')) {
+        const data = await gate
+        return new Response(JSON.stringify({ findings: data }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } })
+    })
+    renderScreen()
+
+    // While loading: skeletons instead of fake "0"s, and no misleading empty-state.
+    expect(document.querySelector('.skel-num')).not.toBeNull()
+    expect(screen.queryByText(/no findings match this filter/i)).not.toBeInTheDocument()
+
+    // Once the (empty) list resolves, the empty-state is allowed to show.
+    release([])
+    await waitFor(() =>
+      expect(screen.getByText(/no findings match this filter/i)).toBeInTheDocument(),
+    )
+    expect(document.querySelector('.skel-num')).toBeNull()
+  })
+})
+
 describe('FindingsScreen status chip (PP-D12)', () => {
   it('cycles a finding status open → needs-review when the chip is clicked', async () => {
     mockFetch(FINDINGS)

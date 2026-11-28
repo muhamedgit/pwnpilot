@@ -162,21 +162,29 @@ function AgentRun({ id }: { id: string }) {
       <header className="chat-top">
         <div className="chat-top-info">
           <div className="chat-top-title">
-            {name}
+            {detail ? name : <span className="skel skel-title" aria-label="Loading run" />}
             <span className="badge agent-mode">AGENT MODE</span>
-            <span className="badge">{detail?.status ?? '…'}</span>
+            {detail && <span className="badge">{detail.status}</span>}
           </div>
           <div className="chat-top-sub">
-            {detail?.target || 'target pending'} · authorized scope · session #{id.slice(0, 6)}
+            {detail ? (
+              <>
+                {detail.target || 'target pending'} · authorized scope · session #{id.slice(0, 6)}
+              </>
+            ) : (
+              <span className="skel skel-sub" />
+            )}
           </div>
         </div>
         <div className="chat-top-actions">
-          <span className="model-chip">
-            <GlobeIcon size={14} /> {detail?.model ?? 'claude-sonnet'}
-          </span>
+          {detail?.model && (
+            <span className="model-chip">
+              <GlobeIcon size={14} /> {detail.model}
+            </span>
+          )}
           <Link to={`/runs/${id}/findings`} className="findings-btn">
             <FileIcon size={15} />
-            Findings <span className="accent-count">{findingsCount}</span>
+            Findings {detail && <span className="accent-count">{findingsCount}</span>}
           </Link>
         </div>
       </header>

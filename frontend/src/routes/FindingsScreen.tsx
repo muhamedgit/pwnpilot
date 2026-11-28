@@ -17,6 +17,7 @@ type Filter = 'all' | 'open' | 'confirmed'
 export function FindingsScreen() {
   const { id = '' } = useParams()
   const [findings, setFindings] = useState<Finding[]>([])
+  const [loaded, setLoaded] = useState(false)
   const [detail, setDetail] = useState<RunDetail | null>(null)
   const [filter, setFilter] = useState<Filter>('all')
   const [expanded, setExpanded] = useState<string | null>(null)
@@ -27,6 +28,7 @@ export function FindingsScreen() {
       .findings(id)
       .then(setFindings)
       .catch((e) => setErr(e instanceof ApiError ? e.message : String(e)))
+      .finally(() => setLoaded(true))
   }, [id])
 
   useEffect(() => {
@@ -109,7 +111,7 @@ export function FindingsScreen() {
         <div className="sev-cards">
           {SEVERITIES.map((s) => (
             <div key={s} className={`sev-card ${s}`}>
-              <div className="n">{counts[s]}</div>
+              <div className="n">{loaded ? counts[s] : <span className="skel skel-num" />}</div>
               <div className="l">{s}</div>
             </div>
           ))}
@@ -123,14 +125,18 @@ export function FindingsScreen() {
                 className={`filter-chip${filter === f ? ' on' : ''}`}
                 onClick={() => setFilter(f)}
               >
-                {f === 'all' ? `All (${findings.length})` : f[0].toUpperCase() + f.slice(1)}
+                {f === 'all'
+                  ? `All${loaded ? ` (${findings.length})` : ''}`
+                  : f[0].toUpperCase() + f.slice(1)}
               </button>
             ))}
           </div>
           <span className="sorted-label">sorted by severity</span>
         </div>
 
-        {visible.length === 0 && <p className="muted findings-empty">No findings match this filter.</p>}
+        {loaded && visible.length === 0 && (
+          <p className="muted findings-empty">No findings match this filter.</p>
+        )}
 
         <div className="findings-list">
           {visible.map((f) => {
