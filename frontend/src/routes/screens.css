@@ -150,6 +150,11 @@
 }
 .approval-label { font-weight: 500; }
 .approval-block textarea { min-height: 70px; }
+/* a pending control item on a run that has ended — muted, no actions (SENT-31) */
+.approval-block.stale {
+  border-color: var(--line); background: transparent; opacity: 0.72;
+}
+.approval-block.stale .approval-label { color: var(--muted); font-weight: 400; }
 .approval-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .approval-edit {
   font-family: var(--font-mono); font-size: 13px; line-height: 1.5;
@@ -185,6 +190,7 @@
   width: 100%; resize: none; background: transparent; min-height: 0;
   border: 0; outline: 0; color: var(--text); padding: 8px 0; max-height: 120px; line-height: 1.5;
 }
+.composer-textarea:disabled { color: var(--muted); cursor: not-allowed; }
 .composer-icon-btn {
   width: 36px; height: 36px; flex: none; border-radius: 9px;
   background: transparent; border: 0; color: var(--muted);

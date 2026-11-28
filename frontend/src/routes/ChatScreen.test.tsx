@@ -186,6 +186,54 @@ describe('ChatScreen (PP-02)', () => {
     expect(posts[0].body).toMatchObject({ action: 'deny', note: 'out of scope' })
   })
 
+  it('shows pending cards as inert once the run has ended (SENT-31)', async () => {
+    const approval = {
+      id: 'cmd-1',
+      type: 'approval',
+      command: 'nmap -sV 10.10.10.5',
+      ts: 0,
+      status: 'pending',
+      resolved: false,
+      decision: null,
+    }
+    const question = {
+      id: 'q-1',
+      type: 'question',
+      question: 'Which subnet should I focus on?',
+      ts: 0,
+      status: 'pending',
+      resolved: false,
+      decision: null,
+    }
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      const json = (o: unknown) =>
+        new Response(JSON.stringify(o), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      if (url.includes('/control')) return json({ items: [approval, question], pending: [approval, question] })
+      if (url.match(/\/runs\/[^/]+$/)) return json({ ...DETAIL, status: 'completed', alive: false })
+      return json({})
+    })
+    render(
+      <MemoryRouter initialEntries={['/runs/trial-1']}>
+        <Routes>
+          <Route path="/runs/:id" element={<ChatScreen />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    // The command is still visible for context, but there is nothing to act on.
+    await waitFor(() => expect(screen.getAllByText(/Not answered — run ended/i).length).toBeGreaterThan(0))
+    expect(screen.queryByRole('button', { name: /approve & run/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^deny$/i })).not.toBeInTheDocument()
+    // The composer answer mode is disabled.
+    expect(screen.getByRole('button', { name: /send/i })).toBeDisabled()
+    expect(screen.getByPlaceholderText(/this run has ended/i)).toBeDisabled()
+    // Stop is also disabled on a run that is no longer running.
+    expect(screen.getByRole('button', { name: /stop run/i })).toBeDisabled()
+  })
+
   it('shows the empty state when no run is selected', () => {
     mockFetch()
     render(

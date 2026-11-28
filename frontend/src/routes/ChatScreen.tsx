@@ -136,8 +136,14 @@ function AgentRun({ id }: { id: string }) {
 
   const name = detail?.name || detail?.goal || id
   const running = detail?.status === 'running'
+  // The run only accepts decisions while the agent loop is live. A completed or
+  // failed run — or a stale one whose process has died (`alive === false`) —
+  // can still carry pending control items, but nothing is waiting on them
+  // anymore, so they must not stay actionable (SENT-31).
+  const live = running && detail?.alive !== false
   const pendingApproval = pending.find((p) => p.type === 'approval')
   const pendingQuestion = pending.find((p) => p.type === 'question')
+  const canAnswer = !!pendingQuestion && live
   const answeredQuestions = items.filter(
     (it) => it.type === 'question' && it.resolved && it.decision?.answer,
   )
@@ -146,7 +152,7 @@ function AgentRun({ id }: { id: string }) {
 
   function sendReply() {
     const text = input.trim()
-    if (!text || !pendingQuestion) return
+    if (!text || !pendingQuestion || !live) return
     decide(pendingQuestion, 'answer', { answer: text })
   }
 
@@ -203,20 +209,26 @@ function AgentRun({ id }: { id: string }) {
             <div className="turn-assistant">
               <span className="avatar-agent">&gt;_</span>
               <div className="turn-content">
-                {pendingApproval && (
-                  <ApprovalCard
-                    key={pendingApproval.id}
-                    item={pendingApproval}
-                    onApprove={(command) => decide(pendingApproval, 'approve', { command })}
-                    onDeny={(note) => decide(pendingApproval, 'deny', { note })}
-                  />
-                )}
-                {pendingQuestion && (
-                  <div className="approval-block">
-                    <div className="approval-label">{pendingQuestion.question}</div>
-                    <p className="foot-note">Answer below in the composer, then press Send.</p>
-                  </div>
-                )}
+                {pendingApproval &&
+                  (live ? (
+                    <ApprovalCard
+                      key={pendingApproval.id}
+                      item={pendingApproval}
+                      onApprove={(command) => decide(pendingApproval, 'approve', { command })}
+                      onDeny={(note) => decide(pendingApproval, 'deny', { note })}
+                    />
+                  ) : (
+                    <StaleControlCard item={pendingApproval} />
+                  ))}
+                {pendingQuestion &&
+                  (live ? (
+                    <div className="approval-block">
+                      <div className="approval-label">{pendingQuestion.question}</div>
+                      <p className="foot-note">Answer below in the composer, then press Send.</p>
+                    </div>
+                  ) : (
+                    <StaleControlCard item={pendingQuestion} />
+                  ))}
               </div>
             </div>
           )}
@@ -232,13 +244,16 @@ function AgentRun({ id }: { id: string }) {
             <span className="sr-only">Message the agent</span>
             <AutoTextarea
               placeholder={
-                pendingQuestion
+                canAnswer
                   ? 'Answer the agent’s question…'
-                  : 'The agent is in control; answers appear here when it asks.'
+                  : running
+                    ? 'The agent is in control; answers appear here when it asks.'
+                    : 'This run has ended — no further input.'
               }
               value={input}
               onChange={setInput}
               onEnter={sendReply}
+              disabled={!canAnswer}
             />
           </label>
           <div className="composer-right">
@@ -257,7 +272,7 @@ function AgentRun({ id }: { id: string }) {
               className="composer-send-btn"
               type="button"
               onClick={sendReply}
-              disabled={!input.trim() || !pendingQuestion}
+              disabled={!input.trim() || !canAnswer}
             >
               <ArrowUpIcon size={18} />
             </button>
@@ -452,6 +467,23 @@ function ApprovalCard({
   )
 }
 
+// A pending control item left over on a run that is no longer live. It shows
+// what the agent asked for but offers no actions — nothing is waiting on a
+// decision anymore (SENT-31).
+function StaleControlCard({ item }: { item: ControlItem }) {
+  return (
+    <div className="approval-block stale">
+      <div className="approval-label">
+        {item.type === 'approval'
+          ? `Command not run${item.description ? ` — ${item.description}` : ''}:`
+          : item.question}
+      </div>
+      {item.type === 'approval' && item.command && <TermCard command={item.command} />}
+      <p className="foot-note">Not answered — run ended.</p>
+    </div>
+  )
+}
+
 interface TermCardProps {
   command?: string
   output?: string
@@ -530,11 +562,13 @@ export function AutoTextarea({
   onChange,
   onEnter,
   placeholder,
+  disabled,
 }: {
   value: string
   onChange: (v: string) => void
   onEnter: () => void
   placeholder?: string
+  disabled?: boolean
 }) {
   const ref = useRef<HTMLTextAreaElement>(null)
   useEffect(() => {
@@ -550,6 +584,7 @@ export function AutoTextarea({
       rows={1}
       placeholder={placeholder}
       value={value}
+      disabled={disabled}
       onChange={(e) => onChange(e.target.value)}
       onKeyDown={(e) => {
         if (e.key === 'Enter' && !e.shiftKey) {
