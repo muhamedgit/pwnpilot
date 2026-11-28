@@ -15,6 +15,7 @@ import {
   StopIcon,
 } from '../components/icons'
 import { Markdown } from '../components/Markdown'
+import { shortId } from '../lib/ids'
 import './screens.css'
 
 export function ChatScreen() {
@@ -169,7 +170,7 @@ function AgentRun({ id }: { id: string }) {
           <div className="chat-top-sub">
             {detail ? (
               <>
-                {detail.target || 'target pending'} · authorized scope · session #{id.slice(0, 6)}
+                {detail.target || 'target pending'} · authorized scope · session #{shortId(id)}
               </>
             ) : (
               <span className="skel skel-sub" />

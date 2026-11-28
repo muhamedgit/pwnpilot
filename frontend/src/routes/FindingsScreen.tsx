@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import { api, ApiError } from '../api/client'
 import type { Finding, FindingStatus, RunDetail, Severity } from '../api/types'
 import { ArrowLeftIcon, ChevronDownIcon, DownloadIcon } from '../components/icons'
+import { shortId } from '../lib/ids'
 import './screens.css'
 
 const SEVERITIES: Severity[] = ['critical', 'high', 'medium', 'low']
@@ -95,7 +96,7 @@ export function FindingsScreen() {
         <div className="findings-title-block">
           <h1 className="findings-h1">Findings</h1>
           <span className="findings-sub">
-            {runName ? `${runName} · ` : ''}session #{id.slice(0, 6)}
+            {runName ? `${runName} · ` : ''}session #{shortId(id)}
           </span>
         </div>
         <div className="findings-header-actions">

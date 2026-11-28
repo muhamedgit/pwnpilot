@@ -147,7 +147,7 @@ describe('FindingsScreen header subtitle (PP-D20)', () => {
     mockFetchWithDetail(FINDINGS, { name: 'Lab target — web assessment' })
     renderScreen()
 
-    const sub = await screen.findByText(/Lab target — web assessment · session #trial-/)
+    const sub = await screen.findByText(/Lab target — web assessment · session #1/)
     expect(sub).toBeInTheDocument()
   })
 
@@ -155,7 +155,7 @@ describe('FindingsScreen header subtitle (PP-D20)', () => {
     mockFetchWithDetail(FINDINGS, { name: null, goal: null, target: 'scanme.example' })
     renderScreen()
 
-    const sub = await screen.findByText(/scanme\.example · session #trial-/)
+    const sub = await screen.findByText(/scanme\.example · session #1/)
     expect(sub).toBeInTheDocument()
   })
 
@@ -165,8 +165,8 @@ describe('FindingsScreen header subtitle (PP-D20)', () => {
 
     // findings still render, proving the screen loaded
     await screen.findByText('RCE in upload')
-    const sub = screen.getByText(/^session #trial-/)
-    expect(sub.textContent).toBe('session #trial-')
+    const sub = screen.getByText(/^session #1/)
+    expect(sub.textContent).toBe('session #1')
   })
 })
 
