@@ -83,8 +83,25 @@ export function Markdown({ text }: { text: string }) {
         )
         return
       }
-      // paragraph with single-newline line breaks preserved
       const lines = trimmed.split('\n')
+      // list block: every line is a bullet (-, *) or an ordered (1.) item
+      const isUl = lines.every((l) => /^\s*[-*]\s+/.test(l))
+      const isOl = lines.every((l) => /^\s*\d+\.\s+/.test(l))
+      if (isUl || isOl) {
+        const marker = isUl ? /^\s*[-*]\s+/ : /^\s*\d+\.\s+/
+        const items = lines.map((l, li) => (
+          <li key={`${key}-${li}`}>{renderInline(l.replace(marker, ''), `${key}-${li}`)}</li>
+        ))
+        out.push(
+          isUl ? (
+            <ul className="md-list" key={key}>{items}</ul>
+          ) : (
+            <ol className="md-list" key={key}>{items}</ol>
+          ),
+        )
+        return
+      }
+      // paragraph with single-newline line breaks preserved
       out.push(
         <p className="md-p" key={key}>
           {lines.map((ln, li) => (

@@ -292,6 +292,7 @@ export interface SmokeTestResult {
 // --- VPN manager (Phase 5) ---
 export interface VpnStatus {
   installed: boolean
+  sudo_ready: boolean // scoped passwordless-sudo rule present (vpn-setup.sh run)
   connected: boolean
   config: string | null
   tun_ip: string | null

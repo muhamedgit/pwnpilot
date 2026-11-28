@@ -20,6 +20,12 @@ function base({ size = 16, ...rest }: IconProps) {
   }
 }
 
+export const MenuIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M4 6h16M4 12h16M4 18h16" />
+  </svg>
+)
+
 export const PlusIcon = (p: IconProps) => (
   <svg {...base({ strokeWidth: 2.2, ...p })}>
     <path d="M12 5v14M5 12h14" />
@@ -64,6 +70,12 @@ export const PauseIcon = (p: IconProps) => (
   <svg {...base(p)}>
     <rect x="6" y="5" width="4" height="14" rx="1" />
     <rect x="14" y="5" width="4" height="14" rx="1" />
+  </svg>
+)
+
+export const StopIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <rect x="6" y="6" width="12" height="12" rx="2" />
   </svg>
 )
 

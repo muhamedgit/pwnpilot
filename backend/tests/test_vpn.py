@@ -26,9 +26,11 @@ SAMPLE_OVPN = (
 def _reset_vpn():
     appmod._vpn_proc = None
     appmod._vpn_meta = {"config": None, "since": None}
+    appmod._sudo_ready_cache = {"value": None, "at": 0.0}
     yield
     appmod._vpn_proc = None
     appmod._vpn_meta = {"config": None, "since": None}
+    appmod._sudo_ready_cache = {"value": None, "at": 0.0}
 
 
 def _ns(returncode=0, stdout=""):
@@ -88,6 +90,40 @@ def test_tun_ip_none_when_down(monkeypatch):
     assert appmod._tun_ip("tun0") is None
 
 
+# --------------------------- scoped-sudo readiness (SENT-35) ---------------------------
+def test_sudo_ready_true_when_rule_present(monkeypatch):
+    monkeypatch.setattr(appmod.subprocess, "run", lambda *a, **k: _ns(0, ""))
+    assert appmod._sudo_ready() is True
+
+
+def test_sudo_ready_false_when_rule_absent(monkeypatch):
+    # `sudo -n -l <bin>` exits non-zero when no rule permits the command.
+    monkeypatch.setattr(appmod.subprocess, "run", lambda *a, **k: _ns(1, ""))
+    assert appmod._sudo_ready() is False
+
+
+def test_sudo_ready_false_and_caches_on_error(monkeypatch):
+    calls = {"n": 0}
+
+    def boom(*a, **k):
+        calls["n"] += 1
+        raise FileNotFoundError("sudo")
+
+    monkeypatch.setattr(appmod.subprocess, "run", boom)
+    assert appmod._sudo_ready() is False
+    # a second call within the TTL is served from cache — no second subprocess call
+    assert appmod._sudo_ready() is False
+    assert calls["n"] == 1
+
+
+def test_status_reports_sudo_ready(client, monkeypatch):
+    monkeypatch.setattr(appmod, "_tun_ip", lambda iface=None: None)
+    monkeypatch.setattr(appmod, "_openvpn_installed", lambda: True)
+    monkeypatch.setattr(appmod, "_sudo_ready", lambda: False)
+    st = client.get("/api/vpn/status").json()
+    assert st["installed"] is True and st["sudo_ready"] is False
+
+
 # ----------------------------- connect / disconnect -----------------------------
 def test_connect_spawns_openvpn(runs_dir, monkeypatch):
     appmod._save_vpn_config("thm.ovpn", SAMPLE_OVPN.encode())
@@ -139,6 +175,8 @@ def test_vpn_endpoints_flow(client, monkeypatch):
 
     assert client.get("/api/vpn/configs").json()["configs"] == ["thm.ovpn"]
 
+    # keep the status probe offline — don't shell out to a real `sudo`
+    monkeypatch.setattr(appmod, "_sudo_ready", lambda: False)
     monkeypatch.setattr(appmod, "_tun_ip", lambda iface=None: None)
     assert client.get("/api/vpn/status").json()["connected"] is False
 

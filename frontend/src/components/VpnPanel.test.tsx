@@ -50,6 +50,7 @@ function mockVpn(opts: {
 
 const DISCONNECTED: VpnStatus = {
   installed: true,
+  sudo_ready: true,
   connected: false,
   config: null,
   tun_ip: null,
@@ -59,6 +60,7 @@ const DISCONNECTED: VpnStatus = {
 }
 const CONNECTED: VpnStatus = {
   installed: true,
+  sudo_ready: true,
   connected: true,
   config: 'thm.ovpn',
   tun_ip: '10.8.0.5',
@@ -81,7 +83,15 @@ describe('VpnPanel', () => {
   it('shows the setup banner when OpenVPN is not installed', async () => {
     mockVpn({ status: { ...DISCONNECTED, installed: false }, configs: [] })
     render(<VpnPanel />)
-    await waitFor(() => expect(screen.getByText(/OpenVPN isn't set up/i)).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText(/OpenVPN isn't installed/i)).toBeInTheDocument())
+  })
+
+  it('shows the setup banner and disables Connect when the sudo rule is missing (SENT-35)', async () => {
+    // openvpn is installed but vpn-setup.sh was never run → Connect must not fire.
+    mockVpn({ status: { ...DISCONNECTED, sudo_ready: false }, configs: ['thm.ovpn'] })
+    render(<VpnPanel />)
+    await waitFor(() => expect(screen.getByText(/one-time setup/i)).toBeInTheDocument())
+    expect(screen.getByRole('button', { name: /connect/i })).toBeDisabled()
   })
 
   it('connects a selected profile', async () => {

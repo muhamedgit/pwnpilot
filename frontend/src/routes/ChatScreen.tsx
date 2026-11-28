@@ -11,8 +11,10 @@ import {
   FileIcon,
   GlobeIcon,
   PaperclipIcon,
-  PauseIcon,
+  PencilIcon,
+  StopIcon,
 } from '../components/icons'
+import { Markdown } from '../components/Markdown'
 import './screens.css'
 
 export function ChatScreen() {
@@ -99,12 +101,19 @@ function AgentRun({ id }: { id: string }) {
     el?.scrollTo?.({ top: el.scrollHeight })
   }, [events, pending])
 
-  async function decide(item: ControlItem, action: 'approve' | 'deny' | 'answer', text?: string) {
+  async function decide(
+    item: ControlItem,
+    action: 'approve' | 'deny' | 'answer',
+    opts?: { answer?: string; note?: string; command?: string },
+  ) {
     try {
       await api.controlDecide(id, item.id, {
         action,
-        answer: action === 'answer' ? text : undefined,
-        note: action === 'deny' ? text || 'denied by operator' : undefined,
+        answer: opts?.answer,
+        // Omit an empty note on deny; the agent-side tool falls back to a default.
+        note: opts?.note || undefined,
+        // An edited command on approve; omitted means run the original.
+        command: opts?.command,
       })
       setInput('')
       loadControl()
@@ -113,7 +122,11 @@ function AgentRun({ id }: { id: string }) {
     }
   }
 
-  async function pause() {
+  async function stopRun() {
+    // Stopping kills the agent process — there's no resume, so confirm first.
+    if (!window.confirm('Stop this run? The agent process is terminated and cannot be resumed.')) {
+      return
+    }
     try {
       await api.stop(id)
       loadDetail()
@@ -124,8 +137,14 @@ function AgentRun({ id }: { id: string }) {
 
   const name = detail?.name || detail?.goal || id
   const running = detail?.status === 'running'
+  // The run only accepts decisions while the agent loop is live. A completed or
+  // failed run — or a stale one whose process has died (`alive === false`) —
+  // can still carry pending control items, but nothing is waiting on them
+  // anymore, so they must not stay actionable (SENT-31).
+  const live = running && detail?.alive !== false
   const pendingApproval = pending.find((p) => p.type === 'approval')
   const pendingQuestion = pending.find((p) => p.type === 'question')
+  const canAnswer = !!pendingQuestion && live
   const answeredQuestions = items.filter(
     (it) => it.type === 'question' && it.resolved && it.decision?.answer,
   )
@@ -134,8 +153,8 @@ function AgentRun({ id }: { id: string }) {
 
   function sendReply() {
     const text = input.trim()
-    if (!text || !pendingQuestion) return
-    decide(pendingQuestion, 'answer', text)
+    if (!text || !pendingQuestion || !live) return
+    decide(pendingQuestion, 'answer', { answer: text })
   }
 
   return (
@@ -191,44 +210,26 @@ function AgentRun({ id }: { id: string }) {
             <div className="turn-assistant">
               <span className="avatar-agent">&gt;_</span>
               <div className="turn-content">
-                {pendingApproval && (
-                  <div className="approval-block">
-                    <div className="approval-label">
-                      Approve command
-                      {pendingApproval.description ? ` — ${pendingApproval.description}` : ''}:
+                {pendingApproval &&
+                  (live ? (
+                    <ApprovalCard
+                      key={pendingApproval.id}
+                      item={pendingApproval}
+                      onApprove={(command) => decide(pendingApproval, 'approve', { command })}
+                      onDeny={(note) => decide(pendingApproval, 'deny', { note })}
+                    />
+                  ) : (
+                    <StaleControlCard item={pendingApproval} />
+                  ))}
+                {pendingQuestion &&
+                  (live ? (
+                    <div className="approval-block">
+                      <div className="approval-label">{pendingQuestion.question}</div>
+                      <p className="foot-note">Answer below in the composer, then press Send.</p>
                     </div>
-                    <TermCard command={pendingApproval.command ?? ''} />
-                    {pendingApproval.gate_reason === 'noisy' && (
-                      <div className="rule-hint rule-hint-deny">
-                        Paused — IDS-noisy pattern <code>{pendingApproval.gate_rule}</code>
-                      </div>
-                    )}
-                    {pendingApproval.rule_hint?.match === 'deny' && (
-                      <div className="rule-hint rule-hint-deny">
-                        Flagged by deny rule <code>{pendingApproval.rule_hint.rule}</code>
-                      </div>
-                    )}
-                    {pendingApproval.rule_hint?.match === 'allow' && (
-                      <div className="rule-hint rule-hint-allow">
-                        Allowed by rule <code>{pendingApproval.rule_hint.rule}</code>
-                      </div>
-                    )}
-                    <div className="approval-actions">
-                      <button className="btn-primary-sm" onClick={() => decide(pendingApproval, 'approve')}>
-                        <ArrowRightIcon size={15} /> Approve &amp; run
-                      </button>
-                      <button className="btn-ghost-sm" onClick={() => decide(pendingApproval, 'deny')}>
-                        Deny
-                      </button>
-                    </div>
-                  </div>
-                )}
-                {pendingQuestion && (
-                  <div className="approval-block">
-                    <div className="approval-label">{pendingQuestion.question}</div>
-                    <p className="foot-note">Answer below in the composer, then press Send.</p>
-                  </div>
-                )}
+                  ) : (
+                    <StaleControlCard item={pendingQuestion} />
+                  ))}
               </div>
             </div>
           )}
@@ -244,31 +245,35 @@ function AgentRun({ id }: { id: string }) {
             <span className="sr-only">Message the agent</span>
             <AutoTextarea
               placeholder={
-                pendingQuestion
+                canAnswer
                   ? 'Answer the agent’s question…'
-                  : 'The agent is in control; answers appear here when it asks.'
+                  : running
+                    ? 'The agent is in control; answers appear here when it asks.'
+                    : 'This run has ended — no further input.'
               }
               value={input}
               onChange={setInput}
               onEnter={sendReply}
+              disabled={!canAnswer}
             />
           </label>
           <div className="composer-right">
             <button
-              aria-label="Pause run"
-              className="composer-pause-btn"
+              aria-label="Stop run"
+              title="Stop run"
+              className="composer-stop-btn"
               type="button"
-              onClick={pause}
+              onClick={stopRun}
               disabled={!running}
             >
-              <PauseIcon size={16} />
+              <StopIcon size={16} />
             </button>
             <button
               aria-label="Send"
               className="composer-send-btn"
               type="button"
               onClick={sendReply}
-              disabled={!input.trim() || !pendingQuestion}
+              disabled={!input.trim() || !canAnswer}
             >
               <ArrowUpIcon size={18} />
             </button>
@@ -303,7 +308,12 @@ function renderTurnEvents(events: StreamMessage[]) {
     const ev = events[i]
     switch (ev.kind) {
       case 'think':
-        if (ev.text?.trim()) out.push(<p className="agent-text" key={i}>{ev.text}</p>)
+        if (ev.text?.trim())
+          out.push(
+            <div className="agent-text" key={i}>
+              <Markdown text={ev.text} />
+            </div>,
+          )
         break
       case 'command': {
         const next = events[i + 1]
@@ -321,7 +331,12 @@ function renderTurnEvents(events: StreamMessage[]) {
         out.push(<TermCard key={i} output={ev.output} isError={ev.is_error} />)
         break
       case 'plan':
-        if (ev.summary) out.push(<p className="agent-text" key={i}>{ev.summary}</p>)
+        if (ev.summary)
+          out.push(
+            <div className="agent-text" key={i}>
+              <Markdown text={ev.summary} />
+            </div>,
+          )
         break
       case 'turn_end':
         out.push(
@@ -352,6 +367,131 @@ function AnsweredQuestion({ item }: { item: ControlItem }) {
         <span className="avatar-user">O</span>
       </div>
     </>
+  )
+}
+
+// Approval card: approve as-is, edit the command before approving, or deny with
+// an optional reason. The backend Decision already carries `command`/`note`, and
+// the agent-side tool runs the edited command and forwards the reason on deny.
+function ApprovalCard({
+  item,
+  onApprove,
+  onDeny,
+}: {
+  item: ControlItem
+  onApprove: (command?: string) => void
+  onDeny: (note?: string) => void
+}) {
+  const original = item.command ?? ''
+  const [editing, setEditing] = useState(false)
+  const [cmd, setCmd] = useState(original)
+  const [denying, setDenying] = useState(false)
+  const [reason, setReason] = useState('')
+  const changed = cmd.trim() !== original.trim()
+
+  return (
+    <div className="approval-block">
+      <div className="approval-label">
+        Approve command{item.description ? ` — ${item.description}` : ''}:
+      </div>
+      {editing ? (
+        <textarea
+          className="approval-edit"
+          aria-label="Edit command"
+          value={cmd}
+          spellCheck={false}
+          rows={Math.min(8, cmd.split('\n').length + 1)}
+          onChange={(e) => setCmd(e.target.value)}
+        />
+      ) : (
+        <TermCard command={original} />
+      )}
+      {item.gate_reason === 'noisy' && (
+        <div className="rule-hint rule-hint-deny">
+          Paused — IDS-noisy pattern <code>{item.gate_rule}</code>
+        </div>
+      )}
+      {item.rule_hint?.match === 'deny' && (
+        <div className="rule-hint rule-hint-deny">
+          Flagged by deny rule <code>{item.rule_hint.rule}</code>
+        </div>
+      )}
+      {item.rule_hint?.match === 'allow' && (
+        <div className="rule-hint rule-hint-allow">
+          Allowed by rule <code>{item.rule_hint.rule}</code>
+        </div>
+      )}
+
+      {denying ? (
+        <div className="approval-deny">
+          <input
+            className="approval-reason"
+            aria-label="Deny reason"
+            placeholder="Reason (optional) — sent to the agent"
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+          />
+          <div className="approval-actions">
+            <button className="btn-ghost-sm danger" onClick={() => onDeny(reason.trim() || undefined)}>
+              Confirm deny
+            </button>
+            <button
+              className="btn-ghost-sm"
+              onClick={() => {
+                setDenying(false)
+                setReason('')
+              }}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="approval-actions">
+          <button
+            className="btn-primary-sm"
+            onClick={() => onApprove(editing && changed ? cmd : undefined)}
+          >
+            <ArrowRightIcon size={15} /> {editing && changed ? 'Approve edited' : 'Approve & run'}
+          </button>
+          {editing ? (
+            <button
+              className="btn-ghost-sm"
+              onClick={() => {
+                setEditing(false)
+                setCmd(original)
+              }}
+            >
+              Cancel edit
+            </button>
+          ) : (
+            <button className="btn-ghost-sm" onClick={() => setEditing(true)}>
+              <PencilIcon size={14} /> Edit
+            </button>
+          )}
+          <button className="btn-ghost-sm" onClick={() => setDenying(true)}>
+            Deny
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+// A pending control item left over on a run that is no longer live. It shows
+// what the agent asked for but offers no actions — nothing is waiting on a
+// decision anymore (SENT-31).
+function StaleControlCard({ item }: { item: ControlItem }) {
+  return (
+    <div className="approval-block stale">
+      <div className="approval-label">
+        {item.type === 'approval'
+          ? `Command not run${item.description ? ` — ${item.description}` : ''}:`
+          : item.question}
+      </div>
+      {item.type === 'approval' && item.command && <TermCard command={item.command} />}
+      <p className="foot-note">Not answered — run ended.</p>
+    </div>
   )
 }
 
@@ -433,11 +573,13 @@ export function AutoTextarea({
   onChange,
   onEnter,
   placeholder,
+  disabled,
 }: {
   value: string
   onChange: (v: string) => void
   onEnter: () => void
   placeholder?: string
+  disabled?: boolean
 }) {
   const ref = useRef<HTMLTextAreaElement>(null)
   useEffect(() => {
@@ -453,6 +595,7 @@ export function AutoTextarea({
       rows={1}
       placeholder={placeholder}
       value={value}
+      disabled={disabled}
       onChange={(e) => onChange(e.target.value)}
       onKeyDown={(e) => {
         if (e.key === 'Enter' && !e.shiftKey) {
