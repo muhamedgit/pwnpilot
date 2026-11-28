@@ -11,6 +11,7 @@ import {
   FileIcon,
   GlobeIcon,
   PaperclipIcon,
+  PencilIcon,
   StopIcon,
 } from '../components/icons'
 import './screens.css'
@@ -99,12 +100,19 @@ function AgentRun({ id }: { id: string }) {
     el?.scrollTo?.({ top: el.scrollHeight })
   }, [events, pending])
 
-  async function decide(item: ControlItem, action: 'approve' | 'deny' | 'answer', text?: string) {
+  async function decide(
+    item: ControlItem,
+    action: 'approve' | 'deny' | 'answer',
+    opts?: { answer?: string; note?: string; command?: string },
+  ) {
     try {
       await api.controlDecide(id, item.id, {
         action,
-        answer: action === 'answer' ? text : undefined,
-        note: action === 'deny' ? text || 'denied by operator' : undefined,
+        answer: opts?.answer,
+        // Omit an empty note on deny; the agent-side tool falls back to a default.
+        note: opts?.note || undefined,
+        // An edited command on approve; omitted means run the original.
+        command: opts?.command,
       })
       setInput('')
       loadControl()
@@ -139,7 +147,7 @@ function AgentRun({ id }: { id: string }) {
   function sendReply() {
     const text = input.trim()
     if (!text || !pendingQuestion) return
-    decide(pendingQuestion, 'answer', text)
+    decide(pendingQuestion, 'answer', { answer: text })
   }
 
   return (
@@ -196,36 +204,12 @@ function AgentRun({ id }: { id: string }) {
               <span className="avatar-agent">&gt;_</span>
               <div className="turn-content">
                 {pendingApproval && (
-                  <div className="approval-block">
-                    <div className="approval-label">
-                      Approve command
-                      {pendingApproval.description ? ` — ${pendingApproval.description}` : ''}:
-                    </div>
-                    <TermCard command={pendingApproval.command ?? ''} />
-                    {pendingApproval.gate_reason === 'noisy' && (
-                      <div className="rule-hint rule-hint-deny">
-                        Paused — IDS-noisy pattern <code>{pendingApproval.gate_rule}</code>
-                      </div>
-                    )}
-                    {pendingApproval.rule_hint?.match === 'deny' && (
-                      <div className="rule-hint rule-hint-deny">
-                        Flagged by deny rule <code>{pendingApproval.rule_hint.rule}</code>
-                      </div>
-                    )}
-                    {pendingApproval.rule_hint?.match === 'allow' && (
-                      <div className="rule-hint rule-hint-allow">
-                        Allowed by rule <code>{pendingApproval.rule_hint.rule}</code>
-                      </div>
-                    )}
-                    <div className="approval-actions">
-                      <button className="btn-primary-sm" onClick={() => decide(pendingApproval, 'approve')}>
-                        <ArrowRightIcon size={15} /> Approve &amp; run
-                      </button>
-                      <button className="btn-ghost-sm" onClick={() => decide(pendingApproval, 'deny')}>
-                        Deny
-                      </button>
-                    </div>
-                  </div>
+                  <ApprovalCard
+                    key={pendingApproval.id}
+                    item={pendingApproval}
+                    onApprove={(command) => decide(pendingApproval, 'approve', { command })}
+                    onDeny={(note) => decide(pendingApproval, 'deny', { note })}
+                  />
                 )}
                 {pendingQuestion && (
                   <div className="approval-block">
@@ -357,6 +341,114 @@ function AnsweredQuestion({ item }: { item: ControlItem }) {
         <span className="avatar-user">O</span>
       </div>
     </>
+  )
+}
+
+// Approval card: approve as-is, edit the command before approving, or deny with
+// an optional reason. The backend Decision already carries `command`/`note`, and
+// the agent-side tool runs the edited command and forwards the reason on deny.
+function ApprovalCard({
+  item,
+  onApprove,
+  onDeny,
+}: {
+  item: ControlItem
+  onApprove: (command?: string) => void
+  onDeny: (note?: string) => void
+}) {
+  const original = item.command ?? ''
+  const [editing, setEditing] = useState(false)
+  const [cmd, setCmd] = useState(original)
+  const [denying, setDenying] = useState(false)
+  const [reason, setReason] = useState('')
+  const changed = cmd.trim() !== original.trim()
+
+  return (
+    <div className="approval-block">
+      <div className="approval-label">
+        Approve command{item.description ? ` — ${item.description}` : ''}:
+      </div>
+      {editing ? (
+        <textarea
+          className="approval-edit"
+          aria-label="Edit command"
+          value={cmd}
+          spellCheck={false}
+          rows={Math.min(8, cmd.split('\n').length + 1)}
+          onChange={(e) => setCmd(e.target.value)}
+        />
+      ) : (
+        <TermCard command={original} />
+      )}
+      {item.gate_reason === 'noisy' && (
+        <div className="rule-hint rule-hint-deny">
+          Paused — IDS-noisy pattern <code>{item.gate_rule}</code>
+        </div>
+      )}
+      {item.rule_hint?.match === 'deny' && (
+        <div className="rule-hint rule-hint-deny">
+          Flagged by deny rule <code>{item.rule_hint.rule}</code>
+        </div>
+      )}
+      {item.rule_hint?.match === 'allow' && (
+        <div className="rule-hint rule-hint-allow">
+          Allowed by rule <code>{item.rule_hint.rule}</code>
+        </div>
+      )}
+
+      {denying ? (
+        <div className="approval-deny">
+          <input
+            className="approval-reason"
+            aria-label="Deny reason"
+            placeholder="Reason (optional) — sent to the agent"
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+          />
+          <div className="approval-actions">
+            <button className="btn-ghost-sm danger" onClick={() => onDeny(reason.trim() || undefined)}>
+              Confirm deny
+            </button>
+            <button
+              className="btn-ghost-sm"
+              onClick={() => {
+                setDenying(false)
+                setReason('')
+              }}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="approval-actions">
+          <button
+            className="btn-primary-sm"
+            onClick={() => onApprove(editing && changed ? cmd : undefined)}
+          >
+            <ArrowRightIcon size={15} /> {editing && changed ? 'Approve edited' : 'Approve & run'}
+          </button>
+          {editing ? (
+            <button
+              className="btn-ghost-sm"
+              onClick={() => {
+                setEditing(false)
+                setCmd(original)
+              }}
+            >
+              Cancel edit
+            </button>
+          ) : (
+            <button className="btn-ghost-sm" onClick={() => setEditing(true)}>
+              <PencilIcon size={14} /> Edit
+            </button>
+          )}
+          <button className="btn-ghost-sm" onClick={() => setDenying(true)}>
+            Deny
+          </button>
+        </div>
+      )}
+    </div>
   )
 }
 

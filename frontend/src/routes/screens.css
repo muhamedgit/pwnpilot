@@ -151,6 +151,21 @@
 .approval-label { font-weight: 500; }
 .approval-block textarea { min-height: 70px; }
 .approval-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.approval-edit {
+  font-family: var(--font-mono); font-size: 13px; line-height: 1.5;
+  color: var(--text); background: var(--bg); border: 1px solid var(--line);
+  border-radius: 10px; padding: 10px 12px; resize: vertical; width: 100%;
+  box-sizing: border-box;
+}
+.approval-edit:focus { outline: none; border-color: var(--accent-border-glow); }
+.approval-deny { display: flex; flex-direction: column; gap: 10px; }
+.approval-reason {
+  font-size: 13px; color: var(--text); background: var(--bg);
+  border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px;
+  width: 100%; box-sizing: border-box;
+}
+.approval-reason:focus { outline: none; border-color: var(--line); }
+.btn-ghost-sm.danger { color: var(--danger); border-color: var(--danger); }
 /* advisory gating hint (PP-17) — informational only, never auto-acts */
 .rule-hint { font-family: var(--font-mono); font-size: 12px; }
 .rule-hint code { font-family: var(--font-mono); }

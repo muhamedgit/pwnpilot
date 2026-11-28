@@ -118,6 +118,74 @@ describe('ChatScreen (PP-02)', () => {
     expect(screen.getByRole('button', { name: /^deny$/i })).toBeInTheDocument()
   })
 
+  function mockApprovalFetch() {
+    const posts: Array<{ url: string; body: Record<string, unknown> }> = []
+    const item = {
+      id: 'cmd-1',
+      type: 'approval',
+      command: 'nmap -sV 10.10.10.5',
+      description: 'service scan',
+      ts: 0,
+      status: 'pending',
+      resolved: false,
+      decision: null,
+    }
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      const json = (o: unknown) =>
+        new Response(JSON.stringify(o), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      if (init?.method === 'POST' && url.includes('/control/')) {
+        posts.push({ url, body: JSON.parse(String(init.body)) })
+        return json({ ok: true, item_id: 'cmd-1' })
+      }
+      if (url.includes('/control')) return json({ items: [item], pending: [item] })
+      if (url.match(/\/runs\/[^/]+$/)) return json(DETAIL)
+      return json({})
+    })
+    return posts
+  }
+
+  it('approves an operator-edited command (SENT-30)', async () => {
+    const posts = mockApprovalFetch()
+    render(
+      <MemoryRouter initialEntries={['/runs/trial-1']}>
+        <Routes>
+          <Route path="/runs/:id" element={<ChatScreen />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    await screen.findByRole('button', { name: /approve & run/i })
+    await userEvent.click(screen.getByRole('button', { name: /^edit$/i }))
+    const box = screen.getByRole('textbox', { name: /edit command/i })
+    await userEvent.clear(box)
+    await userEvent.type(box, 'nmap -sV -T2 10.10.10.5')
+    await userEvent.click(screen.getByRole('button', { name: /approve edited/i }))
+
+    await waitFor(() => expect(posts.length).toBeGreaterThan(0))
+    expect(posts[0].body).toMatchObject({ action: 'approve', command: 'nmap -sV -T2 10.10.10.5' })
+  })
+
+  it('denies with an operator reason forwarded to the agent (SENT-30)', async () => {
+    const posts = mockApprovalFetch()
+    render(
+      <MemoryRouter initialEntries={['/runs/trial-1']}>
+        <Routes>
+          <Route path="/runs/:id" element={<ChatScreen />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    await screen.findByRole('button', { name: /^deny$/i })
+    await userEvent.click(screen.getByRole('button', { name: /^deny$/i }))
+    await userEvent.type(screen.getByRole('textbox', { name: /deny reason/i }), 'out of scope')
+    await userEvent.click(screen.getByRole('button', { name: /confirm deny/i }))
+
+    await waitFor(() => expect(posts.length).toBeGreaterThan(0))
+    expect(posts[0].body).toMatchObject({ action: 'deny', note: 'out of scope' })
+  })
+
   it('shows the empty state when no run is selected', () => {
     mockFetch()
     render(
