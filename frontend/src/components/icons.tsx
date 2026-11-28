@@ -20,6 +20,12 @@ function base({ size = 16, ...rest }: IconProps) {
   }
 }
 
+export const MenuIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M4 6h16M4 12h16M4 18h16" />
+  </svg>
+)
+
 export const PlusIcon = (p: IconProps) => (
   <svg {...base({ strokeWidth: 2.2, ...p })}>
     <path d="M12 5v14M5 12h14" />

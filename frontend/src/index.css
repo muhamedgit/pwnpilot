@@ -249,8 +249,40 @@ h1 { font-size: 20px; font-weight: 600; margin: 0 0 12px; }
 .sb-foot svg { margin-left: auto; color: var(--muted); flex: none; }
 
 /* responsive: collapse sidebar on narrow screens */
+/* mobile top bar + sidebar drawer (SENT-34) — hidden on wide screens */
+.mobile-topbar { display: none; }
+.drawer-backdrop { display: none; }
+
 @media (max-width: 720px) {
-  .sidebar { display: none; }
+  .mobile-topbar {
+    display: flex; align-items: center; gap: 10px;
+    position: fixed; top: 0; left: 0; right: 0; z-index: 40; height: 52px;
+    padding: 0 14px; background: var(--surface);
+    border-bottom: 1px solid var(--border-strong);
+  }
+  .mobile-topbar .sb-mark { color: var(--accent); font-family: var(--font-mono); font-weight: 700; }
+  .mobile-topbar .sb-wordmark { font-weight: 600; }
+  .mobile-menu-btn {
+    display: flex; align-items: center; justify-content: center;
+    width: 38px; height: 38px; padding: 0; border: 1px solid var(--line);
+    border-radius: 9px; background: transparent; color: var(--text);
+  }
+  .content { padding-top: 52px; }
+
+  /* The sidebar becomes an off-canvas drawer that slides in when open. */
+  .sidebar {
+    position: fixed; top: 0; left: 0; bottom: 0; z-index: 60;
+    width: 300px; max-width: 86vw; flex: none;
+    transform: translateX(-100%); transition: transform 0.22s ease;
+    box-shadow: 2px 0 18px rgba(0, 0, 0, 0.45);
+  }
+  .app-shell.drawer-open .sidebar { transform: translateX(0); }
+
+  .drawer-backdrop {
+    display: block; position: fixed; inset: 0; z-index: 50;
+    width: 100%; height: 100%; padding: 0; border: 0; border-radius: 0;
+    background: rgba(0, 0, 0, 0.55);
+  }
 }
 
 /* VPN connected indicator in the sidebar footer (Phase 5 · VPN-05) */
