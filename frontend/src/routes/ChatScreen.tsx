@@ -11,7 +11,7 @@ import {
   FileIcon,
   GlobeIcon,
   PaperclipIcon,
-  PauseIcon,
+  StopIcon,
 } from '../components/icons'
 import './screens.css'
 
@@ -113,7 +113,11 @@ function AgentRun({ id }: { id: string }) {
     }
   }
 
-  async function pause() {
+  async function stopRun() {
+    // Stopping kills the agent process — there's no resume, so confirm first.
+    if (!window.confirm('Stop this run? The agent process is terminated and cannot be resumed.')) {
+      return
+    }
     try {
       await api.stop(id)
       loadDetail()
@@ -255,13 +259,14 @@ function AgentRun({ id }: { id: string }) {
           </label>
           <div className="composer-right">
             <button
-              aria-label="Pause run"
-              className="composer-pause-btn"
+              aria-label="Stop run"
+              title="Stop run"
+              className="composer-stop-btn"
               type="button"
-              onClick={pause}
+              onClick={stopRun}
               disabled={!running}
             >
-              <PauseIcon size={16} />
+              <StopIcon size={16} />
             </button>
             <button
               aria-label="Send"

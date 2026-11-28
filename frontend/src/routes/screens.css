@@ -177,11 +177,12 @@
 }
 .composer-icon-btn:hover { color: var(--text); }
 .composer-right { display: flex; align-items: center; gap: 8px; flex: none; }
-.composer-pause-btn {
+.composer-stop-btn {
   width: 36px; height: 36px; border-radius: 9px;
-  background: transparent; border: 1px solid var(--line); color: var(--warn);
+  background: transparent; border: 1px solid var(--line); color: var(--danger);
   display: flex; align-items: center; justify-content: center;
 }
+.composer-stop-btn:not(:disabled):hover { border-color: var(--danger); }
 .composer-send-btn {
   width: 40px; height: 40px; border-radius: 10px;
   background: var(--accent); border: 0; color: var(--accent-on);

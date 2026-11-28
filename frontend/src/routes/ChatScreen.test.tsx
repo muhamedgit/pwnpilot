@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import userEvent from '@testing-library/user-event'
 import { ChatScreen } from './ChatScreen'
 import type { RunDetail } from '../api/types'
 
@@ -44,8 +45,39 @@ describe('ChatScreen (PP-02)', () => {
     expect(screen.getByText('AGENT MODE')).toBeInTheDocument()
     await waitFor(() => expect(screen.getByText('Scan ports')).toBeInTheDocument())
     expect(screen.getByText('Get shell')).toBeInTheDocument()
-    // Pause is enabled while running
-    expect(screen.getByRole('button', { name: /pause run/i })).toBeEnabled()
+    // Stop is enabled while running
+    expect(screen.getByRole('button', { name: /stop run/i })).toBeEnabled()
+  })
+
+  it('stops the run only after the operator confirms (SENT-29)', async () => {
+    const fetchSpy = mockFetch()
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    render(
+      <MemoryRouter initialEntries={['/runs/trial-1']}>
+        <Routes>
+          <Route path="/runs/:id" element={<ChatScreen />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    const stopBtn = await screen.findByRole('button', { name: /stop run/i })
+    const wasStopped = () =>
+      fetchSpy.mock.calls.some(
+        ([input, init]) =>
+          String(input).endsWith('/runs/trial-1/stop') &&
+          (init as RequestInit | undefined)?.method === 'POST',
+      )
+
+    // Declined confirmation: the run is NOT stopped.
+    await userEvent.click(stopBtn)
+    expect(confirmSpy).toHaveBeenCalled()
+    expect(wasStopped()).toBe(false)
+
+    // Confirmed: the stop endpoint is called.
+    confirmSpy.mockReturnValue(true)
+    await userEvent.click(stopBtn)
+    await waitFor(() => expect(wasStopped()).toBe(true))
+
+    confirmSpy.mockRestore()
   })
 
   it('shows the advisory deny-rule hint on a pending approval card (PP-17)', async () => {

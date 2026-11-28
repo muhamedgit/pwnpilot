@@ -67,6 +67,12 @@ export const PauseIcon = (p: IconProps) => (
   </svg>
 )
 
+export const StopIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <rect x="6" y="6" width="12" height="12" rx="2" />
+  </svg>
+)
+
 export const ArrowUpIcon = (p: IconProps) => (
   <svg {...base({ strokeWidth: 2.4, ...p })}>
     <path d="M12 19V5M5 12l7-7 7 7" />
