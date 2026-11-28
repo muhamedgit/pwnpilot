@@ -18,7 +18,8 @@ const BACKEND_LABEL: Record<ChatBackend, string> = {
 export function ChatThreadScreen() {
   const { id } = useParams()
   const nav = useNavigate()
-  const creating = useRef(false)
+  // A thread id created lazily on the first send while still on /chat/new.
+  const createdId = useRef<string | null>(null)
 
   const [messages, setMessages] = useState<ChatMsg[]>([])
   const [title, setTitle] = useState('New chat')
@@ -52,23 +53,21 @@ export function ChatThreadScreen() {
     }
   }, [backend, localStatus])
 
-  // Create-on-/chat/new, then redirect to the real id.
+  // On a fresh chat (/chat/new) seed the picker from the configured default
+  // backend — but DON'T persist a thread yet. Visiting New chat must not leave
+  // an empty thread in the sidebar; the thread is created on the first send
+  // (see `send`). (SENT-38)
   useEffect(() => {
     if (id) return
-    if (creating.current) return
-    creating.current = true
     api
       .getConfig()
-      .catch(() => null)
       .then((cfg) => {
-        const be = (cfg?.backend as ChatBackend) || 'claude'
-        // only seed a model for the local backend; claude/codex pick their own default
-        const seedModel = be === 'local' ? cfg?.local_model || undefined : undefined
-        return api.createChat({ backend: be, model: seedModel })
+        const be = cfg?.backend as ChatBackend | undefined
+        if (be) setBackend(be)
+        if (be === 'local' && cfg?.local_model) setModel(cfg.local_model)
       })
-      .then((t) => nav(`/chat/${t.id}`, { replace: true }))
-      .catch((e) => setErr(e instanceof ApiError ? e.message : String(e)))
-  }, [id, nav])
+      .catch(() => {})
+  }, [id])
 
   // Load an existing thread.
   const load = useCallback(() => {
@@ -103,16 +102,33 @@ export function ChatThreadScreen() {
 
   const send = useCallback(
     async (text: string) => {
-      if (!id || !text.trim() || busy) return
+      if (!text.trim() || busy) return
+      if (backend === 'local' ? !localReady : cliAuth?.[backend] !== true) return
       setErr(null)
       setLastSend(text)
+
+      // Lazily create the thread on the first message so merely opening New chat
+      // never persists an empty thread. (SENT-38)
+      let tid = id ?? createdId.current
+      const createdNow = !tid
+      if (!tid) {
+        try {
+          const t = await api.createChat({ backend, model: model || undefined })
+          tid = t.id
+          createdId.current = t.id
+        } catch (e) {
+          setErr(e instanceof ApiError ? e.message : String(e))
+          return
+        }
+      }
+
       const base = messages // snapshot so a failure (and Retry) can't duplicate turns
       const next: ChatMsg[] = [...base, { role: 'user', content: text }]
       setMessages([...next, { role: 'assistant', content: '' }])
       setInput('')
       setBusy(true)
       try {
-        await streamChat(next, { backend, model: model || undefined, threadId: id }, (chunk) => {
+        await streamChat(next, { backend, model: model || undefined, threadId: tid }, (chunk) => {
           setMessages((cur) => {
             const copy = [...cur]
             const last = copy[copy.length - 1]
@@ -120,15 +136,24 @@ export function ChatThreadScreen() {
             return copy
           })
         })
+        // First message on a brand-new thread: adopt its id in the URL so the
+        // sidebar and reloads find it. The remount reloads it from the server.
+        if (!id && createdId.current) nav(`/chat/${createdId.current}`, { replace: true })
       } catch (e) {
         setErr(e instanceof ApiError ? e.message : String(e))
         // revert to the pre-send history so Retry re-adds the user turn exactly once
         setMessages(base)
+        // Don't leave an empty thread behind if the very first send failed.
+        if (createdNow && createdId.current) {
+          const orphan = createdId.current
+          createdId.current = null
+          api.deleteChat(orphan).catch(() => {})
+        }
       } finally {
         setBusy(false)
       }
     },
-    [id, busy, messages, backend, model],
+    [id, busy, messages, backend, model, localReady, cliAuth, nav],
   )
 
   return (
@@ -248,7 +273,7 @@ export function ChatThreadScreen() {
               className="composer-send-btn"
               type="button"
               onClick={() => send(input)}
-              disabled={busy || !input.trim() || !id || !cliReady}
+              disabled={busy || !input.trim() || !cliReady}
             >
               <ArrowUpIcon size={18} />
             </button>
