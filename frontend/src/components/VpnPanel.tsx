@@ -102,6 +102,11 @@ export function VpnPanel() {
   }
 
   const connected = status?.connected ?? false
+  // Ready to connect only when openvpn is installed AND the scoped sudo rule is
+  // in place (vpn-setup.sh was run). Either gap surfaces the setup banner and
+  // keeps Connect disabled, so Connect never fails on a sudo prompt. (SENT-35)
+  const needsSetup = !!status && (!status.installed || !status.sudo_ready)
+  const setupReady = !!status?.installed && !!status?.sudo_ready
 
   return (
     <>
@@ -117,11 +122,13 @@ export function VpnPanel() {
       {err && <div className="error-banner">{err}</div>}
       {msg && <p className="settings-msg">{msg}</p>}
 
-      {status && !status.installed && (
+      {needsSetup && (
         <div className="info-banner warn">
           <ShieldIcon size={18} />
           <div>
-            OpenVPN isn't set up yet. Run this once in your WSL/Linux shell, then come back:
+            {status && !status.installed
+              ? "OpenVPN isn't installed yet. Run this once in your WSL/Linux shell, then come back:"
+              : 'OpenVPN needs its one-time setup (the scoped sudo rule). Run this once in your WSL/Linux shell, then come back:'}
             <div className="cmd-line">
               $ {SETUP_CMD}
               <button className="ghost-btn sm" type="button" onClick={() => copy(SETUP_CMD)}>
@@ -232,7 +239,7 @@ export function VpnPanel() {
                     className="ghost-btn sm"
                     type="button"
                     onClick={() => connect(name)}
-                    disabled={busy || !status?.installed}
+                    disabled={busy || !setupReady}
                   >
                     <ArrowRightIcon size={13} /> Connect
                   </button>

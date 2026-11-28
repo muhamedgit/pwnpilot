@@ -2145,6 +2145,11 @@ _MAX_OVPN_BYTES = 2_000_000
 _vpn_proc: subprocess.Popen[bytes] | None = None
 _vpn_meta: dict[str, Any] = {"config": None, "since": None}
 
+# Cached result of the scoped passwordless-sudo probe. /api/vpn/status is polled
+# every few seconds and the probe shells out, so a short TTL keeps it cheap.
+_sudo_ready_cache: dict[str, Any] = {"value": None, "at": 0.0}
+_SUDO_READY_TTL = 15.0
+
 
 def _vpn_dir() -> Path:
     """Where uploaded .ovpn configs + the openvpn log live (relocatable in tests)."""
@@ -2197,6 +2202,35 @@ def _save_vpn_config(name: str, data: bytes) -> str:
 
 def _openvpn_installed() -> bool:
     return Path(OPENVPN_BIN).exists() or shutil.which("openvpn") is not None
+
+
+def _sudo_ready() -> bool:
+    """Whether the scoped passwordless sudo rule for openvpn is in place, i.e.
+    `scripts/vpn-setup.sh` has been run. Probes with `sudo -n -l <bin>`: the -n
+    flag never prompts for a password, and sudo exits non-zero when no rule
+    permits the command. Result is cached briefly (status is polled often).
+
+    This never handles a password and returns False on any error (no sudo, not
+    WSL, rule absent), so the caller can safely surface a "set up VPN" banner.
+    """
+    now = time.time()
+    cached = _sudo_ready_cache["value"]
+    if cached is not None and now - float(_sudo_ready_cache["at"]) < _SUDO_READY_TTL:
+        return bool(cached)
+    ready = False
+    try:
+        out = subprocess.run(
+            ["sudo", "-n", "-l", OPENVPN_BIN],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        ready = out.returncode == 0
+    except Exception:
+        ready = False
+    _sudo_ready_cache["value"] = ready
+    _sudo_ready_cache["at"] = now
+    return ready
 
 
 def _tun_ip(iface: str | None = None) -> str | None:
@@ -2287,6 +2321,7 @@ def _vpn_status() -> dict[str, Any]:
     connected = tun_ip is not None
     return {
         "installed": _openvpn_installed(),
+        "sudo_ready": _sudo_ready(),
         "connected": connected,
         "config": _vpn_meta["config"],
         "tun_ip": tun_ip,
