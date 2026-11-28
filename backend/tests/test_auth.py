@@ -4,6 +4,7 @@ The subprocess is always mocked; no real CLI is spawned. A bounded probe that
 parses the CLI's own status output (or falls back to the exit code) replaces the
 old best-effort creds-file read, so stale creds never read as authenticated.
 """
+
 from __future__ import annotations
 
 import subprocess
@@ -22,17 +23,13 @@ class _Proc:
 
 
 def test_probe_authenticated_when_logged_in(monkeypatch):
-    monkeypatch.setattr(
-        appmod.subprocess, "run", lambda *a, **k: _Proc(0, '{"loggedIn": true}')
-    )
+    monkeypatch.setattr(appmod.subprocess, "run", lambda *a, **k: _Proc(0, '{"loggedIn": true}'))
     assert REAL_PROBE("claude") is True
 
 
 def test_probe_not_authenticated_when_status_reports_logged_out(monkeypatch):
     # exit 0 but explicitly logged out — must NOT read as authenticated
-    monkeypatch.setattr(
-        appmod.subprocess, "run", lambda *a, **k: _Proc(0, '{"loggedIn": false}')
-    )
+    monkeypatch.setattr(appmod.subprocess, "run", lambda *a, **k: _Proc(0, '{"loggedIn": false}'))
     assert REAL_PROBE("claude") is False
 
 

@@ -8,6 +8,7 @@ The addon imports ``unified_agent`` (a PentestGPT dep absent from the backend
 venv), so we stub it with a no-op ToolRegistry before loading ui_tools.py from
 its file path, then call the tool functions directly.
 """
+
 from __future__ import annotations
 
 import importlib.util

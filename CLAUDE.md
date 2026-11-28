@@ -40,6 +40,33 @@ agentic mode**. It is an *add-on/overlay* — it does not fork or redistribute P
 - **Direct mode** is model-side only and honored **only** for the `local` backend — it changes the
   model's wording, never the approval/scope/authorization gates.
 
+## VPN manager (Phase 5 — THM/HTB/OpenVPN)
+- Connects the agent's network to a lab VPN so `pentestgpt-agent` can reach attack boxes. OpenVPN
+  runs **where the agent runs** (the backend host / WSL), managed by the backend as a subprocess.
+- Backend: `/api/vpn/*` (status, configs, upload, connect, disconnect, delete) in `app.py`; `.ovpn`
+  files stored at `0600` under `{runs parent}/vpn/`, validated, never logged. Root comes from a
+  *scoped* passwordless sudoers rule installed once by `scripts/vpn-setup.sh` — the code never
+  handles a password. One tunnel at a time. All VPN tests are offline (subprocess mocked).
+- Frontend: **Settings → Network / VPN** panel + a sidebar "connected" indicator (lab IP).
+- Plan/tickets: `docs/VPN_PLAN.md`.
+
+## Development (local)
+- **Run the app:** `pwsh scripts/dev.ps1` (Windows: backend :8800 + frontend :5173 + opens UI)
+  or `make dev-be` / `make dev-fe` in two terminals. The backend runs via `uv` (no venv needed).
+- **Run the full stack with PentestGPT (Windows dev):** `pwsh scripts/dev-wsl.ps1`. PentestGPT and the
+  backend run inside **WSL Ubuntu** (`~/PentestGPT`), the Vite frontend runs on Windows and proxies to
+  the WSL backend over localhost. PentestGPT setup there: `uv` + clone `GreyDGL/PentestGPT` + apply the
+  overlay (`python3 agent-addon/apply_patch.py --pentestgpt-dir ~/PentestGPT --bump-budgets`) +
+  `cd pentestgpt_agent && uv sync --extra claude`. Agent backend uses the WSL `claude` CLI (must be authed).
+- **Lint/test/build** (Python tools run through `uv`; nothing needs a global install):
+  - `make lint` · `make test` · `make build-fe` — the gate CI enforces. `make typecheck` is advisory.
+  - Without `make`, run the commands a target shows (see `Makefile`).
+- **CI:** `.github/workflows/ci.yml` runs backend (ruff + mypy + pytest) and frontend
+  (oxlint + vitest + build) on every push/PR. **Pre-commit** hooks mirror ruff (`uvx pre-commit install`).
+- **Agent workflow:** see `docs/AGENT_WORKFLOW.md`. Default implementer is the Sonnet
+  `implementer` subagent; Codex (free plan) is a scarce reserve, used sparingly.
+- Python style: ruff (config in `pyproject.toml`), line length 100, target py311.
+
 ## Conventions
 - Both services bind to `127.0.0.1` only; reach them via SSH tunnel. Never expose the ports.
 - Keep paths env-configurable (`PENTESTGPT_DIR`, `CLAUDE_BIN`, `UV_BIN`); don't hardcode `/home/...`.

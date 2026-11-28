@@ -4,6 +4,7 @@ Streaming helpers are mocked so each backend path is asserted without a real CLI
 or network. Each fake yields a backend marker so the streamed body identifies the
 path taken.
 """
+
 from __future__ import annotations
 
 import app as appmod
@@ -22,7 +23,10 @@ def test_select_chat_backend_unknown_raises():
 
 
 def test_build_chat_prompt_format():
-    msgs = [appmod.ChatMsg(role="user", content="hi"), appmod.ChatMsg(role="assistant", content="yo")]
+    msgs = [
+        appmod.ChatMsg(role="user", content="hi"),
+        appmod.ChatMsg(role="assistant", content="yo"),
+    ]
     out = appmod._build_chat_prompt(msgs)
     assert out == "User: hi\n\nAssistant: yo\n\nAssistant:"
 
@@ -36,6 +40,7 @@ def mark_backends(monkeypatch):
     def fake_codex(prompt, model, system, env):
         async def g():
             yield b"CODEX"
+
         return g()
 
     async def fake_local(base, model, messages, system):
@@ -44,6 +49,9 @@ def mark_backends(monkeypatch):
     monkeypatch.setattr(appmod, "_stream_claude_cli", fake_claude)
     monkeypatch.setattr(appmod, "_stream_codex_cli", fake_codex)
     monkeypatch.setattr(appmod, "_stream_local_chat", fake_local)
+    # These tests stub the CLI stream helpers, so the backend is "ready" by design;
+    # bypass the pre-flight auth gate (which the offline fixture forces to False).
+    monkeypatch.setattr(appmod, "_cli_authenticated", lambda name: True)
 
 
 def _post(client, backend=None):
@@ -98,5 +106,6 @@ def test_codex_receives_system_prompt(client, monkeypatch):
         return g()
 
     monkeypatch.setattr(appmod, "_stream_codex_cli", fake_codex)
+    monkeypatch.setattr(appmod, "_cli_authenticated", lambda name: True)
     assert _post(client, "codex").status_code == 200
     assert captured.get("system")  # the resolved system prompt is forwarded to codex

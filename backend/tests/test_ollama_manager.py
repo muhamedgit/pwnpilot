@@ -1,10 +1,10 @@
 """PP-20 — in-app Ollama manager API (setup + download). Ollama HTTP mocked."""
+
 from __future__ import annotations
 
 import json
 
 import app as appmod
-import pytest
 
 
 # --- status ----------------------------------------------------------------
@@ -34,10 +34,20 @@ def test_status_not_installed(client, monkeypatch):
 
 # --- models ----------------------------------------------------------------
 def test_models_parses_tags(client, monkeypatch):
-    tags = {"models": [
-        {"name": "qwen2.5-coder:7b", "size": 4700000000, "modified_at": "2026-01-01",
-         "details": {"family": "qwen2", "parameter_size": "7.6B", "quantization_level": "Q4_K_M"}},
-    ]}
+    tags = {
+        "models": [
+            {
+                "name": "qwen2.5-coder:7b",
+                "size": 4700000000,
+                "modified_at": "2026-01-01",
+                "details": {
+                    "family": "qwen2",
+                    "parameter_size": "7.6B",
+                    "quantization_level": "Q4_K_M",
+                },
+            },
+        ]
+    }
     monkeypatch.setattr(appmod, "_ollama_tags", lambda t: (200, tags))
     m = client.get("/api/local/models").json()["models"]
     assert m[0]["name"] == "qwen2.5-coder:7b"
@@ -52,7 +62,9 @@ def test_models_unreachable_503(client, monkeypatch):
 
 # --- pull frame mapping (pure) ---------------------------------------------
 def test_map_pull_frame_derives_percent():
-    f = appmod._map_pull_frame({"status": "downloading", "total": 200, "completed": 50, "digest": "sha"})
+    f = appmod._map_pull_frame(
+        {"status": "downloading", "total": 200, "completed": 50, "digest": "sha"}
+    )
     assert f["percent"] == 25.0 and f["digest"] == "sha" and f["status"] == "downloading"
 
 

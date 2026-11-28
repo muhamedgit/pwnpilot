@@ -288,3 +288,24 @@ export interface SmokeTestResult {
   latency_ms: number | null
   detail: string
 }
+
+// --- VPN manager (Phase 5) ---
+export interface VpnStatus {
+  installed: boolean
+  connected: boolean
+  config: string | null
+  tun_ip: string | null
+  iface: string
+  since: number | null
+  log_tail: string[]
+}
+
+// VPN-07 — reachability probe through the tunnel
+export interface VpnReach {
+  reachable: boolean
+  host: string
+  port: number | null
+  method: 'tcp' | 'ping'
+  latency_ms: number | null
+  detail: string
+}

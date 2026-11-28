@@ -2,6 +2,7 @@
 
 No real agent is spawned: subprocess.Popen is replaced with a fake.
 """
+
 from __future__ import annotations
 
 import json

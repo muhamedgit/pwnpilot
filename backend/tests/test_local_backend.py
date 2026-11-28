@@ -4,6 +4,7 @@ Covers the pure payload/SSE helpers, the async streamer (httpx mocked with a
 dependency-free fake client), the local-only base-URL validator, and the
 /api/providers/local/smoke-test + /api/settings surfaces. No real network.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -103,7 +104,9 @@ def test_stream_local_chat_concatenates_deltas(monkeypatch):
         "data: [DONE]",
     ]
     _patch_httpx(monkeypatch, _FakeStreamResp(200, lines))
-    out = asyncio.run(_collect(appmod._stream_local_chat("http://127.0.0.1:11434/v1", "m", [], None)))
+    out = asyncio.run(
+        _collect(appmod._stream_local_chat("http://127.0.0.1:11434/v1", "m", [], None))
+    )
     assert out == b"Hello"
 
 
@@ -162,7 +165,7 @@ def test_local_base_url_accepts_local(url):
     ],
 )
 def test_local_base_url_rejects_public_or_bad(url):
-    with pytest.raises(Exception):
+    with pytest.raises(ValueError):
         appmod.AppConfig(local_base_url=url)
 
 

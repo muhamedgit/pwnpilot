@@ -107,3 +107,50 @@ describe('Sidebar chats (PP-D22)', () => {
     expect(screen.getByText('Payload help')).toBeInTheDocument()
   })
 })
+
+describe('Sidebar VPN indicator (VPN-05)', () => {
+  function mockWithVpn(connected: boolean) {
+    return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : ((input as Request).url ?? String(input))
+      const body = url.endsWith('/api/vpn/status')
+        ? {
+            installed: true,
+            connected,
+            config: 'thm.ovpn',
+            tun_ip: '10.8.0.5',
+            iface: 'tun0',
+            since: 1,
+            log_tail: [],
+          }
+        : url.endsWith('/api/chats')
+          ? { chats: [] }
+          : { runs: [] }
+      return new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    })
+  }
+
+  it('shows the lab IP when the VPN is connected', async () => {
+    mockWithVpn(true)
+    render(
+      <MemoryRouter>
+        <Sidebar />
+      </MemoryRouter>,
+    )
+    await waitFor(() => expect(screen.getByText('10.8.0.5')).toBeInTheDocument())
+    expect(screen.getByText('VPN')).toBeInTheDocument()
+  })
+
+  it('hides the indicator when the VPN is disconnected', async () => {
+    mockWithVpn(false)
+    render(
+      <MemoryRouter>
+        <Sidebar />
+      </MemoryRouter>,
+    )
+    await waitFor(() => expect(screen.getByText(/No sessions or chats yet/i)).toBeInTheDocument())
+    expect(screen.queryByText('VPN')).not.toBeInTheDocument()
+  })
+})

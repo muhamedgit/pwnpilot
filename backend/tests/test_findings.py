@@ -1,4 +1,5 @@
 """PP-05 — per-run findings store, CRUD, and Markdown report."""
+
 from __future__ import annotations
 
 import json
@@ -156,13 +157,22 @@ def test_mutations_preserve_an_agent_written_finding(client, runs_dir):
     # simulate the agent-addon appending a finding directly to findings.jsonl
     fp = appmod._findings_path(run_id)
     fp.write_text(
-        _json.dumps({"id": "finding-agent", "title": "agent", "severity": "low",
-                     "status": "open", "tags": []}) + "\n",
+        _json.dumps(
+            {
+                "id": "finding-agent",
+                "title": "agent",
+                "severity": "low",
+                "status": "open",
+                "tags": [],
+            }
+        )
+        + "\n",
         encoding="utf-8",
     )
     # operator adds another via the API (locked read-modify-write)
-    r = client.post(f"/api/runs/{run_id}/findings",
-                    json={"title": "op", "severity": "high", "tags": []})
+    r = client.post(
+        f"/api/runs/{run_id}/findings", json={"title": "op", "severity": "high", "tags": []}
+    )
     assert r.status_code == 200
     ids = {f["id"] for f in client.get(f"/api/runs/{run_id}/findings").json()["findings"]}
     assert "finding-agent" in ids and r.json()["id"] in ids

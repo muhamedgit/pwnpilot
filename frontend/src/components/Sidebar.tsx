@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { api } from '../api/client'
-import type { ChatThreadSummary, RunSummary } from '../api/types'
+import type { ChatThreadSummary, RunSummary, VpnStatus } from '../api/types'
 import { GearIcon, MessageIcon, PencilIcon, PlusIcon, SearchIcon, TrashIcon } from './icons'
 
 function statusColor(s: string): string {
@@ -23,6 +23,7 @@ function runLabel(r: RunSummary): string {
 export function Sidebar() {
   const [runs, setRuns] = useState<RunSummary[]>([])
   const [chats, setChats] = useState<ChatThreadSummary[]>([])
+  const [vpn, setVpn] = useState<VpnStatus | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [editing, setEditing] = useState<string | null>(null)
@@ -41,6 +42,10 @@ export function Sidebar() {
       api
         .chats()
         .then((c) => live && setChats(c))
+        .catch(() => {})
+      api
+        .vpnStatus()
+        .then((v) => live && setVpn(v))
         .catch(() => {})
     }
     load()
@@ -215,6 +220,18 @@ export function Sidebar() {
           </div>
         )}
       </div>
+
+      {vpn?.connected && (
+        <Link
+          to="/settings"
+          className="sb-vpn"
+          title={`VPN connected${vpn.config ? ` · ${vpn.config}` : ''}`}
+        >
+          <span className="sb-dot" style={{ background: 'var(--accent)' }} />
+          <span className="sb-vpn-label">VPN</span>
+          {vpn.tun_ip && <span className="sb-vpn-ip">{vpn.tun_ip}</span>}
+        </Link>
+      )}
 
       <Link to="/settings" className={`sb-foot${loc.pathname === '/settings' ? ' on' : ''}`}>
         <span className="sb-avatar">O</span>

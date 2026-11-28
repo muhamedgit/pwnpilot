@@ -4,6 +4,7 @@ Network (legacy providers) and the CLI probe (agentic backends) are always
 mocked. Asserts the {ok, latency_ms, detail} shape, timeout handling, and that a
 stored key is never echoed in the response.
 """
+
 from __future__ import annotations
 
 import json

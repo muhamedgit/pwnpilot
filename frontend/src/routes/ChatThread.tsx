@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, ApiError, streamChat } from '../api/client'
-import type { ChatBackend, ChatMsg, LocalModel, LocalStatus } from '../api/types'
+import type { AuthStatus, ChatBackend, ChatMsg, LocalModel, LocalStatus } from '../api/types'
 import { Markdown } from '../components/Markdown'
 import { ArrowUpIcon, GlobeIcon } from '../components/icons'
 import { AutoTextarea } from './ChatScreen'
@@ -28,6 +28,7 @@ export function ChatThreadScreen() {
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [localStatus, setLocalStatus] = useState<LocalStatus | null>(null)
+  const [cliAuth, setCliAuth] = useState<AuthStatus | null>(null)
   const [localModels, setLocalModels] = useState<LocalModel[]>([])
   const [lastSend, setLastSend] = useState<string | null>(null)
   const transcriptRef = useRef<HTMLDivElement>(null)
@@ -35,6 +36,15 @@ export function ChatThreadScreen() {
   // Local backend availability (for the picker).
   useEffect(() => {
     api.localStatus().then(setLocalStatus).catch(() => setLocalStatus(null))
+  }, [])
+  useEffect(() => {
+    let alive = true
+    const check = () => api.settings().then((s) => { if (alive) setCliAuth(s.auth) }).catch(() => {
+      if (alive) setCliAuth(null)
+    })
+    check()
+    const timer = window.setInterval(check, 15_000)
+    return () => { alive = false; window.clearInterval(timer) }
   }, [])
   useEffect(() => {
     if (backend === 'local' && localStatus?.running) {
@@ -83,6 +93,7 @@ export function ChatThreadScreen() {
   }, [messages, busy])
 
   const localReady = !!localStatus?.running
+  const cliReady = backend === 'local' ? localReady : cliAuth?.[backend] === true
   const modelOptions =
     backend === 'local'
       ? localModels.map((m) => m.name)
@@ -184,6 +195,17 @@ export function ChatThreadScreen() {
               Local backend is offline. <Link to="/settings">Set it up in Settings →</Link>
             </div>
           )}
+          {backend !== 'local' && cliAuth && !cliAuth[backend] && (
+            <div className="rule-hint rule-hint-deny">
+              {BACKEND_LABEL[backend]} is not ready: its Linux CLI must be installed and logged in.
+              {' '}Open <Link to="/settings">Settings → Providers</Link> to check authentication.
+            </div>
+          )}
+          {backend !== 'local' && cliAuth === null && (
+            <div className="rule-hint rule-hint-deny">
+              Could not verify {BACKEND_LABEL[backend]} readiness. Check that the backend is running.
+            </div>
+          )}
           {messages.length === 0 && !err && (
             <p className="muted">Ask PwnPilot anything — authorized testing only.</p>
           )}
@@ -226,7 +248,7 @@ export function ChatThreadScreen() {
               className="composer-send-btn"
               type="button"
               onClick={() => send(input)}
-              disabled={busy || !input.trim() || !id}
+              disabled={busy || !input.trim() || !id || !cliReady}
             >
               <ArrowUpIcon size={18} />
             </button>

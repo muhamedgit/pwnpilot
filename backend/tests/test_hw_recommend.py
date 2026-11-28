@@ -1,8 +1,8 @@
 """PP-27 — hardware probe + best-fit model recommendation (pure core + tolerant probe)."""
+
 from __future__ import annotations
 
 import app as appmod
-import pytest
 
 
 def _rec(hw, direct=False):
@@ -28,7 +28,10 @@ def test_cpu_only_8gb_ram_picks_small():
 
 def test_12gb_vram_tops_out_below_14b():
     # budget 9.6 GB: 14b (~10.6) does NOT fit; best fitting is a 7-8B model
-    hw = {"gpus": [{"name": "RTX 4070", "vram_total_gb": 12.0, "vram_free_gb": 12.0}], "ram_total_gb": 32.0}
+    hw = {
+        "gpus": [{"name": "RTX 4070", "vram_total_gb": 12.0, "vram_free_gb": 12.0}],
+        "ram_total_gb": 32.0,
+    }
     out = _rec(hw)
     assert out["basis"] == "vram" and out["budget_gb"] == 9.6
     assert next(c for c in out["candidates"] if c["model"] == "qwen2.5-coder:14b")["fits"] is False
@@ -85,7 +88,16 @@ def test_probe_tolerates_missing_tools(monkeypatch):
 
 
 def test_recommend_endpoint(client, monkeypatch):
-    monkeypatch.setattr(appmod, "_probe_hardware",
-                        lambda: {"gpus": [], "ram_total_gb": 16.0, "ram_free_gb": 16.0, "cpu_cores": 8, "source": "cpu"})
+    monkeypatch.setattr(
+        appmod,
+        "_probe_hardware",
+        lambda: {
+            "gpus": [],
+            "ram_total_gb": 16.0,
+            "ram_free_gb": 16.0,
+            "cpu_cores": 8,
+            "source": "cpu",
+        },
+    )
     out = client.get("/api/local/recommend").json()
     assert "recommended" in out and "candidates" in out and out["basis"] == "ram"

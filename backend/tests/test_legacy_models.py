@@ -4,6 +4,7 @@ The models persist in .env (PGPT_REASONING_MODEL / PGPT_PARSING_MODEL); these
 tests prove they are forwarded into the launch and chat subprocess environments.
 No real process is spawned.
 """
+
 from __future__ import annotations
 
 import app as appmod
@@ -90,6 +91,7 @@ def test_chat_invocation_carries_configured_models(client, env_file, monkeypatch
         return _FakeChatProc()
 
     monkeypatch.setattr(appmod.asyncio, "create_subprocess_exec", fake_exec)
+    monkeypatch.setattr(appmod, "_cli_authenticated", lambda name: True)
     r = client.post("/api/chat", json={"messages": [{"role": "user", "content": "hi"}]})
     assert r.status_code == 200, r.text
     _ = r.text  # drain the stream so gen() runs
