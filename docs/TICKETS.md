@@ -1,5 +1,10 @@
 # PwnPilot — Web UI implementation backlog
 
+> **Frozen — historical plan.** Live ticket status is tracked on the T3 board
+> (the `SENT-*` keys), which is the single source of truth (SENT-40). This file
+> is kept for the original scope, stack decisions, and design/palette reference;
+> its per-ticket `TODO`/`DONE` markers are a snapshot and may be stale.
+
 Tickets for building the four-screen PentestGPT/PwnPilot web UI from the design
 canvas (`PentestGPT Web UI`: Chat session · New engagement · Findings · Settings).
 Built on the existing FastAPI backend (`backend/app.py`) and the current bare-starter
