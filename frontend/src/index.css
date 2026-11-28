@@ -80,6 +80,10 @@ button {
 button:hover:not(:disabled) { border-color: var(--accent-dim); }
 button:disabled { opacity: 0.45; cursor: not-allowed; }
 
+/* Inline SVG icons carry explicit width/height; as flex items they must never
+   be shrunk to fit a tight row or they collapse to a sliver (SENT-33). */
+svg { flex-shrink: 0; }
+
 button.primary {
   background: var(--accent);
   color: var(--accent-on);
