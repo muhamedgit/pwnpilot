@@ -91,6 +91,7 @@ def test_chat_invocation_carries_configured_models(client, env_file, monkeypatch
         return _FakeChatProc()
 
     monkeypatch.setattr(appmod.asyncio, "create_subprocess_exec", fake_exec)
+    monkeypatch.setattr(appmod, "_cli_authenticated", lambda name: True)
     r = client.post("/api/chat", json={"messages": [{"role": "user", "content": "hi"}]})
     assert r.status_code == 200, r.text
     _ = r.text  # drain the stream so gen() runs

@@ -630,3 +630,22 @@ textarea.ne-input { min-height: 84px; resize: vertical; }
   border-radius: 6px;
   padding: 2px 8px;
 }
+.vpn-reach { margin: 4px 0 18px; }
+.vpn-reach-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+.vpn-reach-row .ne-input { flex: 1; min-width: 180px; }
+.vpn-reach-port { flex: 0 0 96px !important; min-width: 0 !important; }
+.vpn-reach-result {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 0;
+  font-size: 13px;
+}
+.vpn-reach-result.ok { color: var(--accent); }
+.vpn-reach-result.bad { color: var(--warn); }

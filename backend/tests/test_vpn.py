@@ -174,3 +174,83 @@ def test_connect_unknown_config_422(client, monkeypatch):
     monkeypatch.setattr(appmod, "_openvpn_installed", lambda: True)
     monkeypatch.setattr(appmod.subprocess, "run", lambda *a, **k: _ns(0, "[]"))
     assert client.post("/api/vpn/connect", json={"name": "nope.ovpn"}).status_code == 422
+
+
+# ----------------------------- reachability (VPN-07) -----------------------------
+def _reach_ns(returncode=0, stdout="", stderr=""):
+    return types.SimpleNamespace(returncode=returncode, stdout=stdout, stderr=stderr)
+
+
+def test_reachable_ping_when_up(monkeypatch):
+    monkeypatch.setattr(appmod, "_tun_ip", lambda iface=None: "10.8.0.5")
+    captured: dict = {}
+
+    def fake_run(argv, *a, **k):
+        captured["argv"] = argv
+        return _reach_ns(0, "1 received")
+
+    monkeypatch.setattr(appmod.subprocess, "run", fake_run)
+    res = appmod._vpn_reachable("10.10.10.5")
+    assert res["reachable"] is True
+    assert res["method"] == "ping"
+    assert res["latency_ms"] is not None
+    # Rides the tunnel interface and never touches a shell.
+    assert captured["argv"][0] == "ping" and "-I" in captured["argv"]
+    assert appmod.VPN_IFACE in captured["argv"]
+    assert "10.10.10.5" in captured["argv"]
+
+
+def test_reachable_tcp_when_port_given(monkeypatch):
+    monkeypatch.setattr(appmod, "_tun_ip", lambda iface=None: "10.8.0.5")
+    captured: dict = {}
+
+    def fake_run(argv, *a, **k):
+        captured["argv"] = argv
+        return _reach_ns(0)
+
+    monkeypatch.setattr(appmod.subprocess, "run", fake_run)
+    res = appmod._vpn_reachable("target.thm", 80)
+    assert res["reachable"] is True and res["method"] == "tcp"
+    assert captured["argv"][0] == "nc" and "80" in captured["argv"]
+
+
+def test_reachable_false_on_nonzero(monkeypatch):
+    monkeypatch.setattr(appmod, "_tun_ip", lambda iface=None: "10.8.0.5")
+    monkeypatch.setattr(
+        appmod.subprocess, "run", lambda *a, **k: _reach_ns(1, "", "100% packet loss")
+    )
+    res = appmod._vpn_reachable("10.10.10.5")
+    assert res["reachable"] is False
+    assert res["latency_ms"] is None
+    assert "packet loss" in res["detail"]
+
+
+def test_reachable_requires_tunnel(monkeypatch):
+    monkeypatch.setattr(appmod, "_tun_ip", lambda iface=None: None)
+    with pytest.raises(ValueError):
+        appmod._vpn_reachable("10.10.10.5")
+
+
+def test_reachable_rejects_bad_host(monkeypatch):
+    monkeypatch.setattr(appmod, "_tun_ip", lambda iface=None: "10.8.0.5")
+    for bad in ["", "a b", "x;rm -rf /", "-oProxyCommand", "a|b"]:
+        with pytest.raises(ValueError):
+            appmod._vpn_reachable(bad)
+
+
+def test_reachable_rejects_bad_port(monkeypatch):
+    monkeypatch.setattr(appmod, "_tun_ip", lambda iface=None: "10.8.0.5")
+    for bad in [0, 70000, -1]:
+        with pytest.raises(ValueError):
+            appmod._vpn_reachable("10.10.10.5", bad)
+
+
+def test_reachable_endpoint(client, monkeypatch):
+    monkeypatch.setattr(appmod, "_tun_ip", lambda iface=None: "10.8.0.5")
+    monkeypatch.setattr(appmod.subprocess, "run", lambda *a, **k: _reach_ns(0, "ok"))
+    r = client.post("/api/vpn/reachable", json={"host": "10.10.10.5", "port": 443})
+    assert r.status_code == 200 and r.json()["reachable"] is True
+
+    monkeypatch.setattr(appmod, "_tun_ip", lambda iface=None: None)
+    r2 = client.post("/api/vpn/reachable", json={"host": "10.10.10.5"})
+    assert r2.status_code == 422

@@ -29,8 +29,8 @@ if (-not (Test-Path "$root\frontend\node_modules")) {
 }
 
 Write-Host "==> Starting backend in WSL  http://127.0.0.1:8800" -ForegroundColor Green
-$beCmd = 'export PATH=$HOME/.local/bin:$PATH; export PENTESTGPT_DIR=$HOME/PentestGPT; ' +
-         'export UV_BIN=$HOME/.local/bin/uv; export CLAUDE_BIN=/usr/bin/claude; ' +
+$beCmd = 'export PATH=$HOME/.local/node_modules/.bin:$HOME/.local/bin:$PATH; export PENTESTGPT_DIR=$HOME/PentestGPT; ' +
+         'export UV_BIN=$HOME/.local/bin/uv; export CLAUDE_BIN=/usr/bin/claude; export CODEX_BIN=$HOME/.local/node_modules/.bin/codex; ' +
          'cd ''' + $wslRoot + '/backend''; ' +
          'uv run --no-project --with-requirements requirements.txt uvicorn app:app --host 127.0.0.1 --port 8800'
 Start-Process wsl -ArgumentList @('-d', $Distro, '--', 'bash', '-lc', $beCmd)

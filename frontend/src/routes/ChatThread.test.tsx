@@ -7,6 +7,7 @@ const { apiMock, streamChat } = vi.hoisted(() => ({
   apiMock: {
     localStatus: vi.fn(),
     localModels: vi.fn(),
+    settings: vi.fn(),
     getConfig: vi.fn(),
     createChat: vi.fn(),
     chat: vi.fn(),
@@ -57,6 +58,9 @@ describe('ChatThreadScreen (PP-D21)', () => {
       installed: true, running: false, version: null, base_url: 'x', hint: null,
     })
     apiMock.chat.mockResolvedValue(THREAD)
+    // The composer's readiness gate polls /api/settings for CLI auth; a stubbed
+    // thread is "ready" so the send button isn't disabled.
+    apiMock.settings.mockResolvedValue({ auth: { claude: true, codex: true } })
   })
 
   it('loads a thread and renders markdown with a code block + copy button', async () => {

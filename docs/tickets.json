@@ -23,13 +23,13 @@
         { "id": "VPN-04", "title": "Settings VPN panel (connect/disconnect)", "status": "done" },
         { "id": "VPN-05", "title": "Sidebar connected indicator (lab IP)", "status": "done" },
         { "id": "VPN-06", "title": "Offline tests (subprocess mocked)", "status": "done" },
-        { "id": "VPN-07", "title": "Reachability check (optional)", "status": "todo" }
+        { "id": "VPN-07", "title": "Reachability check (test target through tunnel)", "status": "done" }
       ]
     },
     {
       "name": "Ticketing panel",
       "tickets": [
-        { "id": "TIX-01", "title": "Side-panel mod reading docs/tickets.json", "status": "doing" }
+        { "id": "TIX-01", "title": "File-based tickets + HTML board in T3 Code", "status": "done" }
       ]
     },
     {

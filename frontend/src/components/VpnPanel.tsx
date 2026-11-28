@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, ApiError } from '../api/client'
-import type { VpnStatus } from '../api/types'
+import type { VpnReach, VpnStatus } from '../api/types'
 import { ArrowRightIcon, CopyIcon, RefreshIcon, ShieldIcon, TrashIcon } from './icons'
 
 const SETUP_CMD = 'sudo bash scripts/vpn-setup.sh'
@@ -11,6 +11,9 @@ export function VpnPanel() {
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [msg, setMsg] = useState<string | null>(null)
+  const [reachHost, setReachHost] = useState('')
+  const [reachPort, setReachPort] = useState('')
+  const [reach, setReach] = useState<VpnReach | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
 
   const refresh = useCallback(async () => {
@@ -76,6 +79,21 @@ export function VpnPanel() {
       await refresh()
     })()
 
+  const testReach = guard(async () => {
+    setReach(null)
+    const host = reachHost.trim()
+    if (!host) throw new ApiError(400, 'Enter a target host or IP')
+    const port = reachPort.trim() ? Number(reachPort.trim()) : null
+    const r = await api.vpnReachable(host, port)
+    setReach(r)
+    const where = `${r.host}${r.port ? `:${r.port}` : ''}`
+    setMsg(
+      r.reachable
+        ? `${where} is reachable${r.latency_ms != null ? ` (${r.latency_ms} ms)` : ''}`
+        : `${where} is not reachable — ${r.detail}`,
+    )
+  })
+
   function copy(text: string) {
     navigator.clipboard?.writeText(text).then(
       () => setMsg(`Copied: ${text}`),
@@ -135,6 +153,52 @@ export function VpnPanel() {
           <pre className="vpn-log mono">{status.log_tail.join('\n')}</pre>
         )}
       </section>
+
+      {connected && (
+        <section className="vpn-reach">
+          <div className="key-section-head">Reachability check</div>
+          <p className="muted">
+            Confirm an attack box is up <strong>through the tunnel</strong> before launching the
+            agent. Leave the port blank to ping, or set one for a TCP check.
+          </p>
+          <div className="vpn-reach-row">
+            <input
+              className="ne-input mono"
+              type="text"
+              placeholder="10.10.10.5 or target.thm"
+              aria-label="Target host"
+              value={reachHost}
+              onChange={(e) => setReachHost(e.target.value)}
+              disabled={busy}
+            />
+            <input
+              className="ne-input mono vpn-reach-port"
+              type="text"
+              inputMode="numeric"
+              placeholder="port"
+              aria-label="Target port (optional)"
+              value={reachPort}
+              onChange={(e) => setReachPort(e.target.value)}
+              disabled={busy}
+            />
+            <button className="ghost-btn sm" type="button" onClick={testReach} disabled={busy}>
+              <ArrowRightIcon size={13} /> Test
+            </button>
+          </div>
+          {reach && (
+            <p className={`vpn-reach-result ${reach.reachable ? 'ok' : 'bad'}`}>
+              <span className={`auth-dot ${reach.reachable ? 'on' : 'off'}`} />
+              <span className="mono">
+                {reach.host}
+                {reach.port ? `:${reach.port}` : ''}
+              </span>{' '}
+              — {reach.reachable ? 'reachable' : 'unreachable'}
+              {reach.latency_ms != null ? ` · ${reach.latency_ms} ms` : ''}
+              <span className="muted mono"> ({reach.method})</span>
+            </p>
+          )}
+        </section>
+      )}
 
       <section className="vpn-configs">
         <div className="key-section-head">Saved profiles</div>

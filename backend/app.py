@@ -54,8 +54,11 @@ UV = os.environ.get("UV_BIN") or shutil.which("uv") or str(Path.home() / ".local
 CLAUDE = (
     os.environ.get("CLAUDE_BIN") or shutil.which("claude") or str(Path.home() / ".local/bin/claude")
 )
-CODEX = (
-    os.environ.get("CODEX_BIN") or shutil.which("codex") or str(Path.home() / ".local/bin/codex")
+_LINUX_CODEX = Path.home() / ".local/node_modules/.bin/codex"
+CODEX = os.environ.get("CODEX_BIN") or (
+    str(_LINUX_CODEX)
+    if _LINUX_CODEX.exists()
+    else shutil.which("codex") or str(Path.home() / ".local/bin/codex")
 )
 CHAT_SYS = (
     "You are PwnPilot, an expert offensive-security assistant helping an AUTHORIZED operator "
@@ -1869,6 +1872,10 @@ async def _persist_assistant(tid: str, agen: AsyncIterator[bytes]) -> AsyncItera
     async for chunk in agen:
         acc += chunk
         yield chunk
+    # The client turns this private frame into an error banner. Never save it as
+    # assistant prose in the durable conversation.
+    if acc.startswith(b"[PWNPILOT_ERROR]"):
+        return
     th = _read_thread(tid)
     if th is not None:
         th.setdefault("messages", []).append(
@@ -2008,7 +2015,9 @@ async def _stream_codex_cli(
     The system prompt is prepended to the text (codex exec has no system flag).
     """
     full = f"{system}\n\n{prompt}" if system else prompt
-    cmd = [CODEX, "exec", full]
+    # Codex requires a trusted project root; running from $HOME makes every chat fail
+    # its repo trust check. Use the configured PentestGPT checkout as the work root.
+    cmd = [CODEX, "exec", "-C", str(PENTESTGPT_DIR), full]
     if model:
         cmd += ["--model", model]
     try:
@@ -2017,7 +2026,7 @@ async def _stream_codex_cli(
             stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT,
-            cwd=os.path.expanduser("~"),
+            cwd=str(PENTESTGPT_DIR),
             env=env,
         )
     except FileNotFoundError:
@@ -2031,8 +2040,37 @@ async def _stream_codex_cli(
     out = await proc.stdout.read()
     await proc.wait()
     text = out.decode("utf-8", "replace").strip()
-    if proc.returncode != 0 and not text:
-        yield f"[codex backend error] exit {proc.returncode}".encode()
+    low = text.lower()
+    if any(
+        marker in low
+        for marker in (
+            "token could not be refreshed",
+            "401 unauthorized",
+            "invalid_jwt",
+            "oauth access token is invalid",
+            "could not find the appropriate key in your authentication token",
+        )
+    ):
+        _auth_cache["codex"] = (time.monotonic(), False)
+        yield (
+            b"[PWNPILOT_ERROR] Codex login has expired or was rejected. "
+            b"Run `codex logout` then `codex login` in WSL, and retry."
+        )
+        return
+    if "not inside a trusted directory" in low:
+        yield (
+            b"[PWNPILOT_ERROR] Codex does not trust the configured project directory. "
+            b"Review the directory trust setting in Codex and retry."
+        )
+        return
+    if "missing optional dependency @openai/codex-linux-x64" in low:
+        yield (
+            b"[PWNPILOT_ERROR] The Linux Codex CLI installation is incomplete. "
+            b"Reinstall it in WSL, then retry."
+        )
+        return
+    if proc.returncode != 0:
+        yield f"[PWNPILOT_ERROR] Codex exited with status {proc.returncode}. Check its setup and retry.".encode()
         return
     yield text.encode()
 
@@ -2045,6 +2083,17 @@ async def chat(req: ChatReq) -> StreamingResponse:
         backend = _select_chat_backend(req)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
+
+    # Fail before opening a text stream. CLI install/auth failures must not look like
+    # assistant answers or get persisted as normal chat turns.
+    if backend in VALID_BACKEND and not _cli_authenticated(backend):
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                f"{backend.title()} CLI is unavailable or not authenticated. "
+                "Install the Linux CLI in WSL and complete its login, then retry."
+            ),
+        )
 
     cfg = _read_config()
     system = _effective_chat_system(cfg, backend)
@@ -2247,6 +2296,65 @@ def _vpn_status() -> dict[str, Any]:
     }
 
 
+# A hostname or IPv4/IPv6 literal we're willing to hand to ping/nc as an argv item.
+# Guards against shell-metacharacter / option injection even though we never use a shell.
+_REACH_HOST_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9._:-]{0,253}[A-Za-z0-9])?$")
+
+
+def _vpn_reachable(host: str, port: int | None = None, timeout: int = 3) -> dict[str, Any]:
+    """Probe whether a target is reachable through the VPN tunnel (VPN-07).
+
+    TCP connect (``nc -z``) when a port is given, else an ICMP ping bound to the VPN
+    interface so the probe rides the tunnel. Requires an active tunnel. Offline/safe:
+    only touches the lab network the operator connected to, and subprocess is mocked
+    in tests — no real network in the suite.
+    """
+    host = (host or "").strip()
+    if not host or not _REACH_HOST_RE.match(host):
+        raise ValueError("invalid host")
+    if port is not None and not (1 <= int(port) <= 65535):
+        raise ValueError("invalid port")
+    iface = VPN_IFACE
+    if _tun_ip(iface) is None:
+        raise ValueError("no VPN tunnel is up — connect a VPN first")
+    t = max(1, int(timeout))
+    if port is not None:
+        argv = ["nc", "-z", "-w", str(t), host, str(int(port))]
+        method = "tcp"
+    else:
+        argv = ["ping", "-c", "1", "-W", str(t), "-I", iface, host]
+        method = "ping"
+    start = time.monotonic()
+    try:
+        proc = subprocess.run(argv, capture_output=True, text=True, timeout=t + 2)
+    except FileNotFoundError as exc:
+        raise ValueError(f"{argv[0]} is not installed") from exc
+    except subprocess.TimeoutExpired:
+        return {
+            "reachable": False,
+            "host": host,
+            "port": port,
+            "method": method,
+            "latency_ms": None,
+            "detail": "timed out",
+        }
+    reachable = proc.returncode == 0
+    latency_ms = round((time.monotonic() - start) * 1000, 1) if reachable else None
+    detail = "reachable"
+    if not reachable:
+        err = (getattr(proc, "stderr", "") or "").strip()
+        out = (getattr(proc, "stdout", "") or "").strip()
+        detail = (err or out or "unreachable")[:300]
+    return {
+        "reachable": reachable,
+        "host": host,
+        "port": port,
+        "method": method,
+        "latency_ms": latency_ms,
+        "detail": detail,
+    }
+
+
 class VpnUploadReq(BaseModel):
     name: str
     content: str
@@ -2254,6 +2362,11 @@ class VpnUploadReq(BaseModel):
 
 class VpnConnectReq(BaseModel):
     name: str
+
+
+class VpnReachReq(BaseModel):
+    host: str
+    port: int | None = None
 
 
 @app.get("/api/vpn/status")
@@ -2300,3 +2413,11 @@ def vpn_delete_config(name: str) -> dict[str, Any]:
     with contextlib.suppress(OSError):
         p.unlink()
     return {"ok": True}
+
+
+@app.post("/api/vpn/reachable")
+def vpn_reachable(req: VpnReachReq) -> dict[str, Any]:
+    try:
+        return _vpn_reachable(req.host, req.port)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc

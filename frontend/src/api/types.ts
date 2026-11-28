@@ -299,3 +299,13 @@ export interface VpnStatus {
   since: number | null
   log_tail: string[]
 }
+
+// VPN-07 — reachability probe through the tunnel
+export interface VpnReach {
+  reachable: boolean
+  host: string
+  port: number | null
+  method: 'tcp' | 'ping'
+  latency_ms: number | null
+  detail: string
+}

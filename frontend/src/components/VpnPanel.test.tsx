@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { VpnPanel } from './VpnPanel'
-import type { VpnStatus } from '../api/types'
+import type { VpnReach, VpnStatus } from '../api/types'
 
 function json(body: unknown) {
   return new Response(JSON.stringify(body), {
@@ -16,6 +16,8 @@ function mockVpn(opts: {
   configs: string[]
   onConnect?: (body: unknown) => void
   onDisconnect?: () => void
+  onReach?: (body: unknown) => void
+  reach?: VpnReach
 }) {
   return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = typeof input === 'string' ? input : ((input as Request).url ?? String(input))
@@ -28,6 +30,19 @@ function mockVpn(opts: {
     if (url.endsWith('/api/vpn/disconnect')) {
       opts.onDisconnect?.()
       return json({ ok: true })
+    }
+    if (url.endsWith('/api/vpn/reachable')) {
+      if (init?.body) opts.onReach?.(JSON.parse(String(init.body)))
+      return json(
+        opts.reach ?? {
+          reachable: true,
+          host: '10.10.10.5',
+          port: 80,
+          method: 'tcp',
+          latency_ms: 12.3,
+          detail: 'reachable',
+        },
+      )
     }
     return json({ ok: true })
   })
@@ -85,5 +100,36 @@ describe('VpnPanel', () => {
     await waitFor(() => expect(screen.getByText('10.8.0.5')).toBeInTheDocument())
     await userEvent.click(screen.getByRole('button', { name: /disconnect/i }))
     await waitFor(() => expect(onDisconnect).toHaveBeenCalled())
+  })
+
+  it('hides the reachability check when disconnected', async () => {
+    mockVpn({ status: DISCONNECTED, configs: [] })
+    render(<VpnPanel />)
+    await waitFor(() => expect(screen.getByText('Disconnected')).toBeInTheDocument())
+    expect(screen.queryByLabelText(/target host/i)).not.toBeInTheDocument()
+  })
+
+  it('probes a target through the tunnel when connected', async () => {
+    const onReach = vi.fn()
+    mockVpn({
+      status: CONNECTED,
+      configs: ['thm.ovpn'],
+      onReach,
+      reach: {
+        reachable: true,
+        host: '10.10.10.5',
+        port: 80,
+        method: 'tcp',
+        latency_ms: 9.5,
+        detail: 'reachable',
+      },
+    })
+    render(<VpnPanel />)
+    await waitFor(() => expect(screen.getByLabelText(/target host/i)).toBeInTheDocument())
+    await userEvent.type(screen.getByLabelText(/target host/i), '10.10.10.5')
+    await userEvent.type(screen.getByLabelText(/target port/i), '80')
+    await userEvent.click(screen.getByRole('button', { name: /test/i }))
+    await waitFor(() => expect(onReach).toHaveBeenCalledWith({ host: '10.10.10.5', port: 80 }))
+    await waitFor(() => expect(screen.getByText(/\(tcp\)/)).toBeInTheDocument())
   })
 })

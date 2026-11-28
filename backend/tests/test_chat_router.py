@@ -49,6 +49,9 @@ def mark_backends(monkeypatch):
     monkeypatch.setattr(appmod, "_stream_claude_cli", fake_claude)
     monkeypatch.setattr(appmod, "_stream_codex_cli", fake_codex)
     monkeypatch.setattr(appmod, "_stream_local_chat", fake_local)
+    # These tests stub the CLI stream helpers, so the backend is "ready" by design;
+    # bypass the pre-flight auth gate (which the offline fixture forces to False).
+    monkeypatch.setattr(appmod, "_cli_authenticated", lambda name: True)
 
 
 def _post(client, backend=None):
@@ -103,5 +106,6 @@ def test_codex_receives_system_prompt(client, monkeypatch):
         return g()
 
     monkeypatch.setattr(appmod, "_stream_codex_cli", fake_codex)
+    monkeypatch.setattr(appmod, "_cli_authenticated", lambda name: True)
     assert _post(client, "codex").status_code == 200
     assert captured.get("system")  # the resolved system prompt is forwarded to codex

@@ -64,6 +64,7 @@ def test_chat_persists_user_and_assistant(client, monkeypatch):
         yield b"ANSWER42"
 
     monkeypatch.setattr(appmod, "_stream_claude_cli", fake_claude)
+    monkeypatch.setattr(appmod, "_cli_authenticated", lambda name: True)
     cid = client.post("/api/chats", json={}).json()["id"]
 
     r = client.post(
@@ -84,6 +85,7 @@ def test_chat_without_thread_is_stateless(client, monkeypatch):
         yield b"X"
 
     monkeypatch.setattr(appmod, "_stream_claude_cli", fake_claude)
+    monkeypatch.setattr(appmod, "_cli_authenticated", lambda name: True)
     r = client.post("/api/chat", json={"messages": [{"role": "user", "content": "hi"}]})
     assert r.status_code == 200 and r.text == "X"
     assert client.get("/api/chats").json()["chats"] == []

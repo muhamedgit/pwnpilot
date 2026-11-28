@@ -23,6 +23,7 @@ import type {
   SettingsUpdate,
   SmokeTestResult,
   StreamMessage,
+  VpnReach,
   VpnStatus,
 } from './types'
 
@@ -150,6 +151,11 @@ export const api = {
   vpnDisconnect: () => req<{ ok: boolean }>('/vpn/disconnect', { method: 'POST' }),
   vpnDeleteConfig: (name: string) =>
     req<{ ok: boolean }>(`/vpn/configs/${encodeURIComponent(name)}`, { method: 'DELETE' }),
+  vpnReachable: (host: string, port?: number | null) =>
+    req<VpnReach>('/vpn/reachable', {
+      method: 'POST',
+      body: JSON.stringify({ host, port: port ?? null }),
+    }),
 }
 
 // --- SSE stream helper for a run's live transcript ---
@@ -216,10 +222,38 @@ export async function streamChat(
   if (!res.ok || !res.body) throw new ApiError(res.status, `chat failed: ${res.status}`)
   const reader = res.body.getReader()
   const dec = new TextDecoder()
+  const errorPrefix = '[PWNPILOT_ERROR]'
+  let pending = ''
+  let decided = false
   for (;;) {
     const { value, done } = await reader.read()
     if (done) break
-    if (value) onChunk(dec.decode(value, { stream: true }))
+    if (!value) continue
+    const chunk = dec.decode(value, { stream: true })
+    if (decided) {
+      onChunk(chunk)
+      continue
+    }
+    pending += chunk
+    if (pending.length >= errorPrefix.length) {
+      if (pending.startsWith(errorPrefix)) {
+        // These frames are setup/auth failures, never assistant text.
+        while (true) {
+          const rest = await reader.read()
+          if (rest.done) break
+        }
+        throw new ApiError(503, pending.slice(errorPrefix.length).trim())
+      }
+      decided = true
+      onChunk(pending)
+      pending = ''
+    }
+  }
+  if (pending) {
+    if (pending.startsWith(errorPrefix)) {
+      throw new ApiError(503, pending.slice(errorPrefix.length).trim())
+    }
+    onChunk(pending)
   }
 }
 

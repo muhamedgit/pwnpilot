@@ -54,13 +54,13 @@ UI (Windows)  ──/api──►  backend (WSL)  ──spawns──►  sudo op
 | VPN-04 | Frontend: VPN panel in Settings | DONE |
 | VPN-05 | Global "VPN connected" indicator (sidebar) | DONE |
 | VPN-06 | Docs & safety | DONE |
-| VPN-07 | Reachability check | TODO (optional) |
+| VPN-07 | Reachability check | DONE |
 
 > **Built & green:** backend 180 pytest (15 new VPN), frontend 56 vitest (6 new), lint/build clean.
 > **To go live:** run `sudo bash scripts/vpn-setup.sh` once in WSL, then upload a `.ovpn` in the UI.
 
 ### VPN-01 — WSL prerequisites & one-time sudo setup
-**Status: TODO · Depends on: —**
+**Status: DONE · Depends on: —**
 
 - A script `scripts/vpn-setup.sh` (run once, with sudo) that:
   - `apt-get install -y openvpn` if missing.
@@ -70,7 +70,7 @@ UI (Windows)  ──/api──►  backend (WSL)  ──spawns──►  sudo op
 - **Acceptance:** `sudo -n /usr/sbin/openvpn --version` succeeds (no password); documented in README.
 
 ### VPN-02 — Backend: config store
-**Status: TODO · Depends on: —**
+**Status: DONE · Depends on: —**
 
 - Config dir `{runs parent}/vpn/`; save/list/delete `.ovpn` at `0600`.
 - Validate an upload *looks* like OpenVPN (`client` / `remote ` / `dev tun` present); reject otherwise.
@@ -78,7 +78,7 @@ UI (Windows)  ──/api──►  backend (WSL)  ──spawns──►  sudo op
 - **Tests (pytest, offline):** save→list→delete against a tmp dir; validation rejects junk; perms are 600.
 
 ### VPN-03 — Backend: connect / disconnect / status endpoints
-**Status: TODO · Depends on: VPN-02**
+**Status: DONE · Depends on: VPN-02**
 
 - `GET  /api/vpn/status` → `{installed, connected, config, tun_ip, since}`
 - `GET  /api/vpn/configs` → list stored configs
@@ -93,7 +93,7 @@ UI (Windows)  ──/api──►  backend (WSL)  ──spawns──►  sudo op
   **No real openvpn, no network — same safety rule as the rest of the suite.**
 
 ### VPN-04 — Frontend: VPN panel in Settings
-**Status: TODO · Depends on: VPN-03**
+**Status: DONE · Depends on: VPN-03**
 
 - New Settings sub-nav tab **"Network / VPN"**.
 - Upload a `.ovpn` (file picker), list configs, **Connect / Disconnect**, live status
@@ -103,23 +103,27 @@ UI (Windows)  ──/api──►  backend (WSL)  ──spawns──►  sudo op
   status area reflects connected/disconnected.
 
 ### VPN-05 — Global "VPN connected" indicator
-**Status: TODO · Depends on: VPN-03**
+**Status: DONE · Depends on: VPN-03**
 
 - Poll `/api/vpn/status`; show a small indicator (sidebar footer or top bar) with the lab
   IP when connected, so it's obvious the agent is on the lab network.
 - **Tests (vitest):** indicator appears only when connected.
 
 ### VPN-06 — Docs & safety
-**Status: TODO · Depends on: VPN-01..05**
+**Status: DONE · Depends on: VPN-01..05**
 
 - README + `CLAUDE.md`: how to set up (the one-time sudo step) and how to connect THM/HTB.
 - Add `*.ovpn` and `**/vpn/` to `.gitignore`; reinforce authorized-use.
 
-### VPN-07 (optional) — Reachability check
-**Status: TODO · Depends on: VPN-03**
+### VPN-07 — Reachability check
+**Status: DONE · Depends on: VPN-03**
 
-- A "Test target reachable" button that `nc -z` / pings the engagement target **through the
-  tunnel**, so you know the box is up before launching the agent.
+- A "Test target reachable" check in the VPN panel (shown only when connected): host + optional
+  port; `nc -z` for a TCP check or an ICMP `ping -I tun0` **through the tunnel**, so you know the
+  box is up before launching the agent.
+- Backend: `POST /api/vpn/reachable {host, port?}` → `{reachable, host, port, method, latency_ms,
+  detail}`; host validated against injection, requires an active tunnel. Offline-tested (subprocess
+  mocked), 7 new pytest + 2 new vitest.
 
 ## Out of scope (v1)
 
