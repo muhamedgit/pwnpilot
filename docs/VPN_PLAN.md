@@ -1,8 +1,9 @@
 # PwnPilot — VPN manager (plan & tickets)
 
-> **This file is for you to read and edit.** Change the decisions, reorder or cut
-> tickets, add acceptance criteria. Nothing is built until you say go. Status
-> legend (matches `TICKETS.md`): `TODO` · `IN-PROGRESS` · `DONE`.
+> **Frozen — design & plan reference.** Live ticket status lives on the T3 board
+> (`SENT-*`), the single source of truth (SENT-40). This file is kept for the VPN
+> design, the WSL/sudo rationale, and acceptance criteria; the `Status:` markers
+> below are a historical snapshot and may be stale.
 
 ## Goal
 

@@ -36,6 +36,19 @@ function renderAt(id = 'chat-1') {
   )
 }
 
+// Renders the new-chat route (id undefined) alongside the thread route so a
+// first send can navigate to the freshly created thread.
+function renderNew() {
+  return render(
+    <MemoryRouter initialEntries={['/chat/new']}>
+      <Routes>
+        <Route path="/chat/new" element={<ChatThreadScreen />} />
+        <Route path="/chat/:id" element={<ChatThreadScreen />} />
+      </Routes>
+    </MemoryRouter>,
+  )
+}
+
 const THREAD = {
   id: 'chat-1',
   title: 'Recon chat',
@@ -107,6 +120,52 @@ describe('ChatThreadScreen (PP-D21)', () => {
     expect(screen.getByRole('button', { name: /retry/i })).toBeInTheDocument()
     // the failed user turn is reverted, not left dangling in the transcript
     expect(screen.queryByText('go')).not.toBeInTheDocument()
+  })
+
+  it('does not create a thread just by opening New chat (SENT-38)', async () => {
+    renderNew()
+    await waitFor(() =>
+      expect(screen.getByPlaceholderText(/ask the model anything/i)).toBeInTheDocument(),
+    )
+    await waitFor(() => expect(apiMock.getConfig).toHaveBeenCalled())
+    expect(apiMock.createChat).not.toHaveBeenCalled()
+  })
+
+  it('creates the thread on the first send, not on visit (SENT-38)', async () => {
+    apiMock.createChat.mockResolvedValue({
+      id: 'chat-new-1', title: 'New chat', backend: 'claude', model: '', created: 0, updated: 0, messages: [],
+    })
+    streamChat.mockImplementation(async (_m, _o, onChunk) => onChunk('hi'))
+    const user = userEvent.setup()
+    renderNew()
+
+    const box = await screen.findByPlaceholderText(/ask the model anything/i)
+    await user.type(box, 'hello')
+    await waitFor(() => expect(screen.getByRole('button', { name: /^send$/i })).toBeEnabled())
+    await user.click(screen.getByRole('button', { name: /^send$/i }))
+
+    await waitFor(() => expect(apiMock.createChat).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(streamChat).toHaveBeenCalled())
+    const [, opts] = streamChat.mock.calls[0]
+    expect(opts).toMatchObject({ threadId: 'chat-new-1', backend: 'claude' })
+  })
+
+  it('prunes the empty thread if the very first send fails (SENT-38)', async () => {
+    apiMock.createChat.mockResolvedValue({
+      id: 'chat-new-2', title: 'New chat', backend: 'claude', model: '', created: 0, updated: 0, messages: [],
+    })
+    apiMock.deleteChat.mockResolvedValue(undefined)
+    streamChat.mockRejectedValue(new Error('boom'))
+    const user = userEvent.setup()
+    renderNew()
+
+    const box = await screen.findByPlaceholderText(/ask the model anything/i)
+    await user.type(box, 'hello')
+    await waitFor(() => expect(screen.getByRole('button', { name: /^send$/i })).toBeEnabled())
+    await user.click(screen.getByRole('button', { name: /^send$/i }))
+
+    await waitFor(() => expect(screen.getByText(/boom/)).toBeInTheDocument())
+    await waitFor(() => expect(apiMock.deleteChat).toHaveBeenCalledWith('chat-new-2'))
   })
 
   it('retrying after a failure does not duplicate the user message', async () => {

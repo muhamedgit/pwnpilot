@@ -1555,9 +1555,15 @@ async def _ollama_pull_stream(name: str) -> AsyncIterator[bytes]:
         yield (json.dumps({"status": "success"}) + "\n").encode()
 
 
+# Liveness probe for the Settings → Providers panel. Kept short so the page
+# doesn't sit on "Loading…" when Ollama isn't running (SENT-37); a running
+# Ollama answers /api/version on localhost in well under this.
+_OLLAMA_PROBE_TIMEOUT = 1.0
+
+
 def _ollama_status() -> dict[str, Any]:
     installed = shutil.which("ollama") is not None
-    version = _ollama_version(3.0)
+    version = _ollama_version(_OLLAMA_PROBE_TIMEOUT)
     running = version is not None
     hint: str | None = None
     if not installed:

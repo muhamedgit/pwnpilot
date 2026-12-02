@@ -15,6 +15,24 @@
 .btn-link { color: var(--accent); display: inline-block; margin-top: 12px; font-weight: 500; }
 .foot-note { color: var(--faint); font-size: 12px; }
 
+/* loading skeletons — shown instead of fake placeholder values (SENT-37) */
+.skel {
+  display: inline-block; border-radius: 6px; vertical-align: middle;
+  background: linear-gradient(
+    90deg, var(--surface-active) 25%, var(--surface-hover) 37%, var(--surface-active) 63%
+  );
+  background-size: 400% 100%;
+  animation: skel-shimmer 1.4s ease infinite;
+}
+.skel-title { width: 160px; height: 18px; }
+.skel-sub { width: 220px; height: 12px; max-width: 60vw; }
+.skel-num { width: 26px; height: 22px; }
+@keyframes skel-shimmer {
+  0% { background-position: 100% 0; }
+  100% { background-position: 0 0; }
+}
+@media (prefers-reduced-motion: reduce) { .skel { animation: none; } }
+
 .screen { height: 100%; display: flex; flex-direction: column; overflow: hidden; }
 .screen-pad { padding: 28px 28px 40px; overflow-y: auto; flex: 1; }
 .empty-state { max-width: 460px; margin: 10vh auto 0; text-align: center; }
@@ -475,6 +493,13 @@ textarea.ne-input { min-height: 84px; resize: vertical; }
 
 .safety-stack { display: flex; flex-direction: column; gap: 18px; max-width: 760px; }
 .safety-stack > .field { max-width: 360px; }
+/* control level lives in Agent behavior; Safety just points to it (SENT-39) */
+.control-pointer-row { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+.link-btn {
+  background: none; border: 0; padding: 0; color: var(--accent);
+  font: inherit; cursor: pointer;
+}
+.link-btn:hover { text-decoration: underline; }
 .toggle-row { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; font-size: 14px; }
 .toggle-row input { width: auto; margin-top: 3px; accent-color: var(--accent); flex: none; }
 .oos-textarea { min-height: 70px; padding: 10px 12px; border-radius: 8px; background: var(--bg); border: 1px solid var(--border); color: var(--text); font-size: 12px; resize: vertical; }
@@ -485,6 +510,11 @@ textarea.ne-input { min-height: 84px; resize: vertical; }
 .rule-editor { border: 1px solid var(--border); border-radius: 12px; background: var(--surface); padding: 15px; }
 .rule-editor .key-section-head { margin: 0 0 10px; }
 .rule-list { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+/* the lone, full-width IDS-noisy list flows into columns so it isn't one tall
+   narrow strip beside empty space (SENT-39) */
+.rule-editor.noisy .rule-list {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px;
+}
 .rule-empty { font-size: 13px; padding: 2px 0; }
 .rule-item { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; background: var(--bg); border: 1px solid var(--border-inner); }
 .rule-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
@@ -642,7 +672,10 @@ textarea.ne-input { min-height: 84px; resize: vertical; }
   overflow: auto;
   white-space: pre-wrap;
 }
-.vpn-upload { margin-bottom: 14px; }
+.vpn-upload { margin-bottom: 14px; display: flex; flex-direction: column; gap: 6px; }
+/* styled file picker — the native input is visually hidden (SENT-39) */
+.file-btn { cursor: pointer; align-self: flex-start; }
+.file-btn.disabled { opacity: 0.45; cursor: not-allowed; }
 .vpn-config-item { display: flex; align-items: center; gap: 10px; padding: 8px 4px; }
 .vpn-config-item .rule-pattern { flex: 1; }
 .vpn-active-tag {

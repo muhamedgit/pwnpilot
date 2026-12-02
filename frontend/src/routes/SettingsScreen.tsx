@@ -271,7 +271,11 @@ export function SettingsScreen() {
             <AgentBehaviorSection config={config} patchConfig={patchConfig} />
           )}
           {section === 'safety' && (
-            <SafetyScopeSection config={config} patchConfig={patchConfig} />
+            <SafetyScopeSection
+              config={config}
+              patchConfig={patchConfig}
+              onEditControl={() => setSection('behavior')}
+            />
           )}
           {section === 'chat' && (
             <ChatBehaviorSection config={config} patchConfig={patchConfig} />
@@ -548,9 +552,11 @@ function RuleEditor({
 function SafetyScopeSection({
   config,
   patchConfig,
+  onEditControl,
 }: {
   config: AppConfig | null
   patchConfig: (partial: Partial<AppConfig>) => void
+  onEditControl: () => void
 }) {
   if (!config) {
     return (
@@ -570,20 +576,15 @@ function SafetyScopeSection({
       </div>
 
       <div className="safety-stack">
-        <label className="field">
+        <div className="field control-pointer">
           <span className="field-label">Default control level</span>
-          <select
-            aria-label="Default control level"
-            value={config.control}
-            onChange={(e) => patchConfig({ control: e.target.value as ControlLevel })}
-          >
-            {CONTROL_OPTIONS.map((o) => (
-              <option key={o.v} value={o.v}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-        </label>
+          <div className="control-pointer-row">
+            <span className="badge accent">{config.control}</span>
+            <button type="button" className="link-btn" onClick={onEditControl}>
+              Change in Agent behavior →
+            </button>
+          </div>
+        </div>
 
         <label className="toggle-row">
           <input
@@ -646,13 +647,11 @@ function SafetyScopeSection({
           </div>
         </div>
 
-        <div className="rule-editors">
-          <RuleEditor
-            kind="noisy"
-            rules={config.noisy_rules}
-            onChange={(next) => patchConfig({ noisy_rules: next })}
-          />
-        </div>
+        <RuleEditor
+          kind="noisy"
+          rules={config.noisy_rules}
+          onChange={(next) => patchConfig({ noisy_rules: next })}
+        />
       </div>
     </>
   )

@@ -276,6 +276,16 @@ describe('Safety & scope section (PP-D17)', () => {
     expect(screen.getByText(/nothing auto-runs or auto-denies/i)).toBeInTheDocument()
   })
 
+  it('links control level to Agent behavior instead of duplicating it (SENT-39)', async () => {
+    mockApi({})
+    const user = await openSafety()
+    // Safety no longer carries its own control-level select…
+    expect(screen.queryByLabelText(/default control level/i)).not.toBeInTheDocument()
+    // …it points to Agent behavior, where the one select lives.
+    await user.click(screen.getByRole('button', { name: /change in agent behavior/i }))
+    expect(await screen.findByLabelText(/default control level/i)).toBeInTheDocument()
+  })
+
   it('adds a deny pattern and persists via PUT /api/config', async () => {
     const puts: Array<Record<string, unknown>> = []
     mockApi({ onConfigPut: (b) => puts.push(b as Record<string, unknown>) })

@@ -1,4 +1,5 @@
 {
+  "_note": "Frozen import seed. Live ticket status is tracked on the T3 board (SENT-* keys), the single source of truth (SENT-40). This snapshot is kept for history and is not kept up to date.",
   "updated": "2026-11-24",
   "phases": [
     {

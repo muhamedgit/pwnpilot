@@ -94,6 +94,38 @@ describe('FindingsScreen (PP-06)', () => {
   })
 })
 
+describe('FindingsScreen loading state (SENT-37)', () => {
+  it('does not flash zero counts or the empty-state before findings load', async () => {
+    let release: (v: Finding[]) => void = () => {}
+    const gate = new Promise<Finding[]>((r) => {
+      release = r
+    })
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/findings')) {
+        const data = await gate
+        return new Response(JSON.stringify({ findings: data }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } })
+    })
+    renderScreen()
+
+    // While loading: skeletons instead of fake "0"s, and no misleading empty-state.
+    expect(document.querySelector('.skel-num')).not.toBeNull()
+    expect(screen.queryByText(/no findings match this filter/i)).not.toBeInTheDocument()
+
+    // Once the (empty) list resolves, the empty-state is allowed to show.
+    release([])
+    await waitFor(() =>
+      expect(screen.getByText(/no findings match this filter/i)).toBeInTheDocument(),
+    )
+    expect(document.querySelector('.skel-num')).toBeNull()
+  })
+})
+
 describe('FindingsScreen status chip (PP-D12)', () => {
   it('cycles a finding status open → needs-review when the chip is clicked', async () => {
     mockFetch(FINDINGS)
@@ -115,7 +147,7 @@ describe('FindingsScreen header subtitle (PP-D20)', () => {
     mockFetchWithDetail(FINDINGS, { name: 'Lab target — web assessment' })
     renderScreen()
 
-    const sub = await screen.findByText(/Lab target — web assessment · session #trial-/)
+    const sub = await screen.findByText(/Lab target — web assessment · session #1/)
     expect(sub).toBeInTheDocument()
   })
 
@@ -123,7 +155,7 @@ describe('FindingsScreen header subtitle (PP-D20)', () => {
     mockFetchWithDetail(FINDINGS, { name: null, goal: null, target: 'scanme.example' })
     renderScreen()
 
-    const sub = await screen.findByText(/scanme\.example · session #trial-/)
+    const sub = await screen.findByText(/scanme\.example · session #1/)
     expect(sub).toBeInTheDocument()
   })
 
@@ -133,8 +165,8 @@ describe('FindingsScreen header subtitle (PP-D20)', () => {
 
     // findings still render, proving the screen loaded
     await screen.findByText('RCE in upload')
-    const sub = screen.getByText(/^session #trial-/)
-    expect(sub.textContent).toBe('session #trial-')
+    const sub = screen.getByText(/^session #1/)
+    expect(sub.textContent).toBe('session #1')
   })
 })
 

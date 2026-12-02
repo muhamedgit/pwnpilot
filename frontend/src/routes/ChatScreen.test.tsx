@@ -265,6 +265,41 @@ describe('ChatScreen (PP-02)', () => {
     expect(screen.queryByText(/\*\*CVE-2021-41773\*\*/)).not.toBeInTheDocument()
   })
 
+  it('shows a skeleton header, not a fake model, before the run detail loads (SENT-37)', async () => {
+    let release: (d: unknown) => void = () => {}
+    const gate = new Promise<unknown>((r) => {
+      release = r
+    })
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      const json = (o: unknown) =>
+        new Response(JSON.stringify(o), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      if (url.endsWith('/findings')) return json({ findings: [] })
+      if (url.includes('/control')) return json({ items: [], pending: [] })
+      if (url.match(/\/runs\/[^/]+$/)) return json(await gate)
+      return json({})
+    })
+    render(
+      <MemoryRouter initialEntries={['/runs/trial-1']}>
+        <Routes>
+          <Route path="/runs/:id" element={<ChatScreen />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    // Before detail arrives: a skeleton stands in, and the old hard-coded
+    // 'claude-sonnet' chip is gone.
+    expect(document.querySelector('.skel-title')).not.toBeNull()
+    expect(screen.queryByText('claude-sonnet')).not.toBeInTheDocument()
+
+    // Once detail loads, the real model chip appears.
+    release(DETAIL)
+    expect(await screen.findByText('opus')).toBeInTheDocument()
+    expect(document.querySelector('.skel-title')).toBeNull()
+  })
+
   it('shows the empty state when no run is selected', () => {
     mockFetch()
     render(

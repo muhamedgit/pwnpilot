@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import { api, ApiError } from '../api/client'
 import type { Finding, FindingStatus, RunDetail, Severity } from '../api/types'
 import { ArrowLeftIcon, ChevronDownIcon, DownloadIcon } from '../components/icons'
+import { shortId } from '../lib/ids'
 import './screens.css'
 
 const SEVERITIES: Severity[] = ['critical', 'high', 'medium', 'low']
@@ -17,6 +18,7 @@ type Filter = 'all' | 'open' | 'confirmed'
 export function FindingsScreen() {
   const { id = '' } = useParams()
   const [findings, setFindings] = useState<Finding[]>([])
+  const [loaded, setLoaded] = useState(false)
   const [detail, setDetail] = useState<RunDetail | null>(null)
   const [filter, setFilter] = useState<Filter>('all')
   const [expanded, setExpanded] = useState<string | null>(null)
@@ -27,6 +29,7 @@ export function FindingsScreen() {
       .findings(id)
       .then(setFindings)
       .catch((e) => setErr(e instanceof ApiError ? e.message : String(e)))
+      .finally(() => setLoaded(true))
   }, [id])
 
   useEffect(() => {
@@ -93,7 +96,7 @@ export function FindingsScreen() {
         <div className="findings-title-block">
           <h1 className="findings-h1">Findings</h1>
           <span className="findings-sub">
-            {runName ? `${runName} · ` : ''}session #{id.slice(0, 6)}
+            {runName ? `${runName} · ` : ''}session #{shortId(id)}
           </span>
         </div>
         <div className="findings-header-actions">
@@ -109,7 +112,7 @@ export function FindingsScreen() {
         <div className="sev-cards">
           {SEVERITIES.map((s) => (
             <div key={s} className={`sev-card ${s}`}>
-              <div className="n">{counts[s]}</div>
+              <div className="n">{loaded ? counts[s] : <span className="skel skel-num" />}</div>
               <div className="l">{s}</div>
             </div>
           ))}
@@ -123,14 +126,18 @@ export function FindingsScreen() {
                 className={`filter-chip${filter === f ? ' on' : ''}`}
                 onClick={() => setFilter(f)}
               >
-                {f === 'all' ? `All (${findings.length})` : f[0].toUpperCase() + f.slice(1)}
+                {f === 'all'
+                  ? `All${loaded ? ` (${findings.length})` : ''}`
+                  : f[0].toUpperCase() + f.slice(1)}
               </button>
             ))}
           </div>
           <span className="sorted-label">sorted by severity</span>
         </div>
 
-        {visible.length === 0 && <p className="muted findings-empty">No findings match this filter.</p>}
+        {loaded && visible.length === 0 && (
+          <p className="muted findings-empty">No findings match this filter.</p>
+        )}
 
         <div className="findings-list">
           {visible.map((f) => {

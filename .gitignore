@@ -22,3 +22,5 @@ control.jsonl
 # VPN profiles (may embed credentials) — never commit
 *.ovpn
 **/vpn/
+# generated board snapshot — the T3 board is the source of truth (SENT-40)
+docs/BOARD.md

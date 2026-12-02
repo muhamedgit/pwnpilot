@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, ApiError } from '../api/client'
 import type { VpnReach, VpnStatus } from '../api/types'
-import { ArrowRightIcon, CopyIcon, RefreshIcon, ShieldIcon, TrashIcon } from './icons'
+import { ArrowRightIcon, CopyIcon, PaperclipIcon, RefreshIcon, ShieldIcon, TrashIcon } from './icons'
 
 const SETUP_CMD = 'sudo bash scripts/vpn-setup.sh'
 
@@ -209,20 +209,24 @@ export function VpnPanel() {
 
       <section className="vpn-configs">
         <div className="key-section-head">Saved profiles</div>
-        <label className="field vpn-upload">
+        <div className="field vpn-upload">
           <span className="field-label">Upload a .ovpn profile (from THM / HTB / your provider)</span>
-          <input
-            ref={fileRef}
-            type="file"
-            accept=".ovpn"
-            aria-label="Upload .ovpn profile"
-            disabled={busy}
-            onChange={(e) => {
-              const f = e.target.files?.[0]
-              if (f) guard(() => onUpload(f))()
-            }}
-          />
-        </label>
+          <label className={`ghost-btn sm file-btn${busy ? ' disabled' : ''}`}>
+            <PaperclipIcon size={14} /> Choose .ovpn file
+            <input
+              ref={fileRef}
+              type="file"
+              accept=".ovpn"
+              aria-label="Upload .ovpn profile"
+              disabled={busy}
+              className="sr-only"
+              onChange={(e) => {
+                const f = e.target.files?.[0]
+                if (f) guard(() => onUpload(f))()
+              }}
+            />
+          </label>
+        </div>
         <ul className="rule-list">
           {configs.length === 0 && (
             <li className="rule-empty muted">No profiles yet. Upload a .ovpn from THM/HTB above.</li>
