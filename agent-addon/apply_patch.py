@@ -88,6 +88,22 @@ EXEC_NEW = """                sandbox=_exec_sandbox,
         ),
         max_turns=config.executor_max_turns,"""
 
+# PwnPilot pre-creates runs/<run_id>/ (it drops meta.json + gating.json there before
+# launching the agent so the control hooks can read the advisory rules). Stock trial.py
+# makes the run dir with exist_ok=False and crashes ("FileExistsError") when it already
+# exists. Relax it to exist_ok=True so the control-panel launch flow works.
+MKDIR_OLD = "run_dir.mkdir(parents=True, exist_ok=False, mode=0o700)"
+MKDIR_NEW = "run_dir.mkdir(parents=True, exist_ok=True, mode=0o700)"
+
+# The control overlay appends control-mode guidance to EXECUTOR_INSTRUCTIONS (telling
+# the executor to route commands through mcp__pgpt__run_command / ask_human). Newer
+# PentestGPT enforces an exact-match "prompt contract" on the Executor and rejects the
+# suffix. Relax it to accept instructions that START WITH the contract prompt, so the
+# base prompt is still guarded against drift while control mode can extend it. The
+# Supervisor contract (unchanged by the overlay) is left intact.
+CONTRACT_OLD = "if runner.agent.instructions != EXECUTOR_INSTRUCTIONS:"
+CONTRACT_NEW = "if not runner.agent.instructions.startswith(EXECUTOR_INSTRUCTIONS):"
+
 BUDGETS_OLD = """_EXECUTOR_TURN_BUDGETS = {
     TaskKind.DISCOVER: 5,
     TaskKind.ENUMERATE: 6,
@@ -161,6 +177,33 @@ def main() -> int:
         print(
             "[!] could not find expected anchors in trial.py — your PentestGPT version may differ. "
             "Skipped. See docs/MANUAL_PATCH.md to apply by hand."
+        )
+
+    # 2b) relax the run-dir mkdir so the agent tolerates the run dir the control
+    #     panel pre-creates (meta.json + gating.json). Applied independently of the
+    #     control-mode patch above so re-runs on an already-patched clone still fix it.
+    text = trial.read_text()
+    if MKDIR_NEW in text:
+        print("[=] trial.py run_dir mkdir already relaxed")
+    elif MKDIR_OLD in text:
+        trial.write_text(text.replace(MKDIR_OLD, MKDIR_NEW))
+        print("[+] relaxed trial.py run_dir mkdir (exist_ok=True)")
+    else:
+        print(
+            "[!] could not find run_dir.mkdir(exist_ok=False) to relax — skipped (version differs?)"
+        )
+
+    # 2c) relax the Executor prompt contract so control-mode guidance can be
+    #     appended to EXECUTOR_INSTRUCTIONS (see note above). Always applied.
+    at = agents.read_text()
+    if CONTRACT_NEW in at:
+        print("[=] agents.py executor contract already relaxed")
+    elif CONTRACT_OLD in at:
+        agents.write_text(at.replace(CONTRACT_OLD, CONTRACT_NEW))
+        print("[+] relaxed agents.py executor prompt contract (startswith)")
+    else:
+        print(
+            "[!] could not find the executor prompt-contract check to relax — skipped (version differs?)"
         )
 
     # 3) budgets (optional)

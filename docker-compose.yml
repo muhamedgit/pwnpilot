@@ -31,15 +31,16 @@ services:
       # config file, and agent run artifacts.
       - pwnpilot-data:/data
       - pwnpilot-runs:/opt/PentestGPT/pentestgpt_agent/runs
-      # Vendor CLI auth persists here. Authenticate once with:
+      # Vendor CLI auth persists here (the backend runs as the non-root
+      # `pwnpilot` user, home /home/pwnpilot). Authenticate once with:
       #   docker compose exec backend claude            (or: claude setup-token)
       #   docker compose exec backend codex login
-      - pwnpilot-claude:/root/.claude
-      - pwnpilot-codex:/root/.codex
+      - pwnpilot-claude:/home/pwnpilot/.claude
+      - pwnpilot-codex:/home/pwnpilot/.codex
       # To reuse auth you've ALREADY done on the host instead, comment the two
       # named volumes above and bind-mount your host creds (adjust the path):
-      # - ${HOME}/.claude:/root/.claude
-      # - ${HOME}/.codex:/root/.codex
+      # - ${HOME}/.claude:/home/pwnpilot/.claude
+      # - ${HOME}/.codex:/home/pwnpilot/.codex
     environment:
       # Optional API keys for legacy mode / key-based chat (CLI mode needs none):
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}

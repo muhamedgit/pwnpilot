@@ -56,8 +56,8 @@ volumes and bind-mount your host creds instead:
 
 ```yaml
     volumes:
-      - ${HOME}/.claude:/root/.claude
-      - ${HOME}/.codex:/root/.codex
+      - ${HOME}/.claude:/home/pwnpilot/.claude
+      - ${HOME}/.codex:/home/pwnpilot/.codex
 ```
 
 Check status any time in the UI: **Settings → Providers** (it shows "CLI
@@ -106,9 +106,10 @@ docker compose build --build-arg PENTESTGPT_REF=<tag-or-sha>
 
 ## Notes & troubleshooting
 
-- **The container runs as root.** That's deliberate and contained: openvpn needs
-  `NET_ADMIN`/TUN, and the container is isolated. Ports still bind to host
-  loopback only.
+- **The backend runs as a non-root user** (`pwnpilot`) — the `claude` CLI
+  refuses `--dangerously-skip-permissions` as root. The entrypoint starts as
+  root only to fix mounted-volume ownership, then drops privileges with `gosu`.
+  openvpn runs via a scoped passwordless sudoers rule for that user.
 - **VPN won't connect on Linux:** ensure the host has `/dev/net/tun`
   (`sudo modprobe tun`) and that your Docker setup allows `--cap-add=NET_ADMIN`.
 - **Frontend can't reach the API:** confirm both services are up
