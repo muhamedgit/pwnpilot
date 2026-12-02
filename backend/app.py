@@ -2263,6 +2263,110 @@ def _tun_ip(iface: str | None = None) -> str | None:
     return None
 
 
+_TUN_IFACE_RE = re.compile(r"^(tun|tap|wg)\d*$")
+
+
+def _vpn_iface_override() -> str | None:
+    """Operator-pinned interface name from the environment, if any."""
+    for key in ("PWNPILOT_VPN_IFACE", "VPN_IFACE"):
+        v = (os.environ.get(key) or "").strip()
+        if v:
+            return v
+    return None
+
+
+def _detect_tunnel_iface() -> str | None:
+    """Find the live VPN interface: a tun*/tap*/wg* link with an IPv4 address.
+
+    An explicit PWNPILOT_VPN_IFACE / VPN_IFACE env override wins. Otherwise
+    parse ``ip -j addr`` and return the first tunnel-style interface that has
+    an IPv4 (regular eth/wlan links never match the pattern). None if no tunnel
+    is up.
+    """
+    override = _vpn_iface_override()
+    if override:
+        return override
+    try:
+        out = subprocess.run(["ip", "-j", "addr"], capture_output=True, text=True, timeout=5)
+        if out.returncode != 0:
+            return None
+        items = json.loads(out.stdout or "[]")
+    except Exception:
+        return None
+    if not isinstance(items, list):
+        return None
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("ifname") or "")
+        if not _TUN_IFACE_RE.match(name):
+            continue
+        if any(a.get("family") == "inet" and a.get("local") for a in item.get("addr_info", [])):
+            return name
+    return None
+
+
+def _ovpn_needs_credentials(text: str) -> bool:
+    """True iff the profile has a bare ``auth-user-pass`` directive (openvpn would
+    prompt on stdin) and no inline ``<auth-user-pass>`` block. A directive that
+    names a credentials file is self-contained and does not need input."""
+    if re.search(r"<\s*auth-user-pass\s*>", text, re.IGNORECASE):
+        return False
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line[0] in "#;":
+            continue
+        parts = line.split()
+        if parts[0].lower() == "auth-user-pass" and len(parts) == 1:
+            return True
+    return False
+
+
+def _vpn_auth_path(name: str) -> Path:
+    """Sidecar credentials file for a config (``<config>.ovpn.auth``)."""
+    cfg = _vpn_config_path(name)
+    return cfg.with_name(cfg.name + ".auth")
+
+
+def _save_vpn_credentials(name: str, username: str, password: str) -> None:
+    """Store credentials (line 1 user, line 2 password) at 0600. Never logged."""
+    if not username or not password:
+        raise ValueError("username and password are both required")
+    if any(c in username + password for c in "\r\n\x00"):
+        raise ValueError("credentials must not contain line breaks")
+    p = _vpn_auth_path(name)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(str(p), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(f"{username}\n{password}\n")
+    with contextlib.suppress(OSError):
+        os.chmod(p, 0o600)
+
+
+def _vpn_has_credentials(name: str) -> bool:
+    try:
+        return _vpn_auth_path(name).is_file()
+    except ValueError:
+        return False
+
+
+def _clear_vpn_credentials(name: str) -> None:
+    with contextlib.suppress(OSError, ValueError):
+        _vpn_auth_path(name).unlink()
+
+
+def _openvpn_alive() -> bool:
+    """Whether an openvpn daemon is running (it daemonizes, so the Popen handle
+    is only the short-lived sudo shim and can't be trusted)."""
+    try:
+        out = subprocess.run(
+            ["pgrep", "-f", "openvpn.*--config"], capture_output=True, text=True, timeout=5
+        )
+    except Exception:
+        return False
+    return out.returncode == 0
+
+
 def _vpn_log_tail(n: int = 12) -> list[str]:
     p = _vpn_dir() / "openvpn.log"
     if not p.exists():
@@ -2275,7 +2379,7 @@ def _vpn_log_tail(n: int = 12) -> list[str]:
 
 def _openvpn_argv(cfg: Path, log_path: Path) -> list[str]:
     """Argv for launching openvpn under the scoped passwordless sudo rule."""
-    return [
+    argv = [
         "sudo",
         "-n",
         OPENVPN_BIN,
@@ -2285,6 +2389,10 @@ def _openvpn_argv(cfg: Path, log_path: Path) -> list[str]:
         str(log_path),
         "--daemon",
     ]
+    auth = cfg.with_name(cfg.name + ".auth")
+    if auth.is_file():
+        argv += ["--auth-user-pass", str(auth)]
+    return argv
 
 
 def _vpn_disconnect() -> dict[str, Any]:
@@ -2322,18 +2430,45 @@ def _vpn_connect(name: str) -> None:
     _vpn_meta = {"config": name, "since": time.time()}
 
 
+_FAIL_MARKERS = ("AUTH_FAILED", "auth-failure", "Exiting due to fatal error")
+
+
+def _vpn_state(tun_ip: str | None, alive: bool, tail: list[str]) -> tuple[str, str | None]:
+    """Derive (state, detail): down | connecting | connected | failed."""
+    if tun_ip is not None and alive:
+        return "connected", None
+    text = "\n".join(tail)
+    if "AUTH_FAILED" in text or "auth-failure" in text:
+        return "failed", "Authentication failed — check credentials"
+    if alive:
+        return "connecting", None
+    if _vpn_meta.get("config") is not None:
+        decisive = next(
+            (ln for ln in reversed(tail) if any(m in ln for m in _FAIL_MARKERS) or "ERROR" in ln),
+            None,
+        )
+        last = next((ln for ln in reversed(tail) if ln.strip()), None)
+        return "failed", (decisive or last or "OpenVPN exited before the tunnel came up")[:300]
+    return "down", None
+
+
 def _vpn_status() -> dict[str, Any]:
-    tun_ip = _tun_ip()
-    connected = tun_ip is not None
+    iface = _detect_tunnel_iface() or VPN_IFACE
+    tun_ip = _tun_ip(iface)
+    tail = _vpn_log_tail()
+    state, detail = _vpn_state(tun_ip, _openvpn_alive(), tail)
+    connected = state == "connected"
     return {
         "installed": _openvpn_installed(),
         "sudo_ready": _sudo_ready(),
         "connected": connected,
+        "state": state,
+        "detail": detail,
         "config": _vpn_meta["config"],
-        "tun_ip": tun_ip,
-        "iface": VPN_IFACE,
+        "tun_ip": tun_ip if connected else None,
+        "iface": iface,
         "since": _vpn_meta["since"] if connected else None,
-        "log_tail": _vpn_log_tail(),
+        "log_tail": tail,
     }
 
 
@@ -2355,7 +2490,7 @@ def _vpn_reachable(host: str, port: int | None = None, timeout: int = 3) -> dict
         raise ValueError("invalid host")
     if port is not None and not (1 <= int(port) <= 65535):
         raise ValueError("invalid port")
-    iface = VPN_IFACE
+    iface = _detect_tunnel_iface() or VPN_IFACE
     if _tun_ip(iface) is None:
         raise ValueError("no VPN tunnel is up — connect a VPN first")
     t = max(1, int(timeout))
@@ -2405,6 +2540,19 @@ class VpnConnectReq(BaseModel):
     name: str
 
 
+class VpnCredsReq(BaseModel):
+    username: str
+    password: str
+
+
+class VpnImportReq(BaseModel):
+    name: str
+    content: str
+    autoConnect: bool = True  # noqa: N815 - wire-format field name
+    username: str | None = None
+    password: str | None = None
+
+
 class VpnReachReq(BaseModel):
     host: str
     port: int | None = None
@@ -2417,7 +2565,8 @@ def vpn_status() -> dict[str, Any]:
 
 @app.get("/api/vpn/configs")
 def vpn_configs() -> dict[str, Any]:
-    return {"configs": _list_vpn_configs()}
+    names = _list_vpn_configs()
+    return {"configs": names, "credentials": {n: _vpn_has_credentials(n) for n in names}}
 
 
 @app.post("/api/vpn/upload")
@@ -2427,6 +2576,26 @@ def vpn_upload(req: VpnUploadReq) -> dict[str, Any]:
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     return {"ok": True, "name": saved}
+
+
+@app.post("/api/vpn/import")
+def vpn_import(req: VpnImportReq) -> dict[str, Any]:
+    """Save a profile (+ optional credentials) and, by default, connect in one step."""
+    try:
+        saved = _save_vpn_config(req.name, req.content.encode("utf-8"))
+        if req.username and req.password:
+            _save_vpn_credentials(saved, req.username, req.password)
+        if (
+            req.autoConnect
+            and _ovpn_needs_credentials(req.content)
+            and not _vpn_has_credentials(saved)
+        ):
+            return {"needs_credentials": True, "saved": saved}
+        if req.autoConnect:
+            _vpn_connect(saved)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return {"ok": True, "saved": saved, "needs_credentials": False, "status": _vpn_status()}
 
 
 @app.post("/api/vpn/connect")
@@ -2453,6 +2622,28 @@ def vpn_delete_config(name: str) -> dict[str, Any]:
         _vpn_disconnect()
     with contextlib.suppress(OSError):
         p.unlink()
+    _clear_vpn_credentials(name)
+    return {"ok": True}
+
+
+@app.put("/api/vpn/configs/{name}/credentials")
+def vpn_set_credentials(name: str, req: VpnCredsReq) -> dict[str, Any]:
+    try:
+        if not _vpn_config_path(name).exists():
+            raise ValueError("config not found")
+        _save_vpn_credentials(name, req.username, req.password)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return {"ok": True}
+
+
+@app.delete("/api/vpn/configs/{name}/credentials")
+def vpn_clear_credentials(name: str) -> dict[str, Any]:
+    try:
+        _vpn_config_path(name)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    _clear_vpn_credentials(name)
     return {"ok": True}
 
 

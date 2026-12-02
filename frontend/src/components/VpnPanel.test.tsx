@@ -14,6 +14,9 @@ function json(body: unknown) {
 function mockVpn(opts: {
   status: VpnStatus
   configs: string[]
+  credentials?: Record<string, boolean>
+  onImport?: (body: Record<string, unknown>) => unknown
+  onClearCreds?: () => void
   onConnect?: (body: unknown) => void
   onDisconnect?: () => void
   onReach?: (body: unknown) => void
@@ -22,7 +25,16 @@ function mockVpn(opts: {
   return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = typeof input === 'string' ? input : ((input as Request).url ?? String(input))
     if (url.endsWith('/api/vpn/status')) return json(opts.status)
-    if (url.endsWith('/api/vpn/configs')) return json({ configs: opts.configs })
+    if (url.endsWith('/api/vpn/configs'))
+      return json({ configs: opts.configs, credentials: opts.credentials ?? {} })
+    if (url.endsWith('/api/vpn/import')) {
+      const body = JSON.parse(String(init?.body))
+      return json(opts.onImport?.(body) ?? { ok: true, saved: body.name, needs_credentials: false })
+    }
+    if (url.endsWith('/credentials') && init?.method === 'DELETE') {
+      opts.onClearCreds?.()
+      return json({ ok: true })
+    }
     if (url.endsWith('/api/vpn/connect')) {
       if (init?.body) opts.onConnect?.(JSON.parse(String(init.body)))
       return json({ ok: true })
@@ -67,6 +79,13 @@ const CONNECTED: VpnStatus = {
   iface: 'tun0',
   since: 1000,
   log_tail: [],
+}
+
+// jsdom's File has no .text(); provide it so the panel can read the upload.
+function ovpnFile(name: string, body: string) {
+  const f = new File([body], name)
+  Object.defineProperty(f, 'text', { value: () => Promise.resolve(body) })
+  return f
 }
 
 afterEach(() => vi.restoreAllMocks())
@@ -141,5 +160,79 @@ describe('VpnPanel', () => {
     await userEvent.click(screen.getByRole('button', { name: /test/i }))
     await waitFor(() => expect(onReach).toHaveBeenCalledWith({ host: '10.10.10.5', port: 80 }))
     await waitFor(() => expect(screen.getByText(/\(tcp\)/)).toBeInTheDocument())
+  })
+
+  it('shows a connecting indicator, then failure detail', async () => {
+    mockVpn({
+      status: { ...DISCONNECTED, state: 'connecting', config: 'thm.ovpn' },
+      configs: ['thm.ovpn'],
+    })
+    const { unmount } = render(<VpnPanel />)
+    await waitFor(() => expect(screen.getByText(/Connecting…/)).toBeInTheDocument())
+    unmount()
+    vi.restoreAllMocks()
+    mockVpn({
+      status: {
+        ...DISCONNECTED,
+        state: 'failed',
+        detail: 'Authentication failed — check credentials',
+        config: 'thm.ovpn',
+      },
+      configs: ['thm.ovpn'],
+    })
+    render(<VpnPanel />)
+    await waitFor(() =>
+      expect(screen.getByText('Authentication failed — check credentials')).toBeInTheDocument(),
+    )
+  })
+
+  it('imports a profile and connects in one click', async () => {
+    const onImport = vi.fn()
+    mockVpn({ status: DISCONNECTED, configs: [], onImport })
+    render(<VpnPanel />)
+    await waitFor(() => expect(screen.getByLabelText(/import and connect/i)).toBeEnabled())
+    const file = ovpnFile('thm.ovpn', 'client remote x 1194')
+    await userEvent.upload(screen.getByLabelText(/import and connect/i), file)
+    await waitFor(() =>
+      expect(onImport).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'thm.ovpn', autoConnect: true }),
+      ),
+    )
+  })
+
+  it('asks for credentials when the profile needs them, then resubmits', async () => {
+    const onImport = vi
+      .fn()
+      .mockReturnValueOnce({ needs_credentials: true, saved: 'u.ovpn' })
+      .mockReturnValueOnce({ ok: true, saved: 'u.ovpn', needs_credentials: false })
+    mockVpn({ status: DISCONNECTED, configs: [], onImport })
+    render(<VpnPanel />)
+    await waitFor(() => expect(screen.getByLabelText(/import and connect/i)).toBeEnabled())
+    const file = ovpnFile('u.ovpn', 'client auth-user-pass')
+    await userEvent.upload(screen.getByLabelText(/import and connect/i), file)
+    const pass = await screen.findByLabelText('VPN password')
+    expect(pass).toHaveAttribute('type', 'password')
+    await userEvent.type(screen.getByLabelText('VPN username'), 'alice')
+    await userEvent.type(pass, 's3cret')
+    await userEvent.click(screen.getByRole('button', { name: /save & connect/i }))
+    await waitFor(() =>
+      expect(onImport).toHaveBeenLastCalledWith(
+        expect.objectContaining({ name: 'u.ovpn', username: 'alice', password: 's3cret' }),
+      ),
+    )
+  })
+
+  it('shows a stored-credentials indicator and clears it', async () => {
+    const onClearCreds = vi.fn()
+    mockVpn({
+      status: DISCONNECTED,
+      configs: ['u.ovpn'],
+      credentials: { 'u.ovpn': true },
+      onClearCreds,
+    })
+    render(<VpnPanel />)
+    await waitFor(() => expect(screen.getByText('credentials stored')).toBeInTheDocument())
+    await userEvent.click(screen.getByRole('button', { name: /clear credentials for u.ovpn/i }))
+    await waitFor(() => expect(onClearCreds).toHaveBeenCalled())
   })
 })

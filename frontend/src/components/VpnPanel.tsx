@@ -8,6 +8,12 @@ const SETUP_CMD = 'sudo bash scripts/vpn-setup.sh'
 export function VpnPanel() {
   const [status, setStatus] = useState<VpnStatus | null>(null)
   const [configs, setConfigs] = useState<string[]>([])
+  const [creds, setCreds] = useState<Record<string, boolean>>({})
+  // A profile that needs a username/password: pending import (content set) or
+  // an update of stored creds for an already-saved profile (content null).
+  const [credFor, setCredFor] = useState<{ name: string; content: string | null } | null>(null)
+  const [credUser, setCredUser] = useState('')
+  const [credPass, setCredPass] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [msg, setMsg] = useState<string | null>(null)
@@ -15,12 +21,14 @@ export function VpnPanel() {
   const [reachPort, setReachPort] = useState('')
   const [reach, setReach] = useState<VpnReach | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
+  const importRef = useRef<HTMLInputElement>(null)
 
   const refresh = useCallback(async () => {
     try {
       const [s, c] = await Promise.all([api.vpnStatus(), api.vpnConfigs()])
       setStatus(s)
-      setConfigs(c)
+      setConfigs(c.configs)
+      setCreds(c.credentials)
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : String(e))
     }
@@ -28,19 +36,28 @@ export function VpnPanel() {
 
   // Initial load + light polling so the status dot/IP stays current. We fetch in
   // a .then (not a synchronous setState), mirroring the other screens.
+  const connecting = status?.state === 'connecting'
   useEffect(() => {
     let alive = true
     const load = () => {
       api.vpnStatus().then((s) => alive && setStatus(s)).catch(() => {})
-      api.vpnConfigs().then((c) => alive && setConfigs(c)).catch(() => {})
+      api
+        .vpnConfigs()
+        .then((c) => {
+          if (!alive) return
+          setConfigs(c.configs)
+          setCreds(c.credentials)
+        })
+        .catch(() => {})
     }
     load()
-    const t = setInterval(load, 4000)
+    // Poll faster while a tunnel is coming up so "connecting" resolves promptly.
+    const t = setInterval(load, connecting ? 1500 : 4000)
     return () => {
       alive = false
       clearInterval(t)
     }
-  }, [])
+  }, [connecting])
 
   const guard = (fn: () => Promise<void>) => async () => {
     setErr(null)
@@ -62,6 +79,55 @@ export function VpnPanel() {
     await refresh()
     if (fileRef.current) fileRef.current.value = ''
   }
+
+  async function runImport(
+    name: string,
+    content: string,
+    opts: { username?: string; password?: string } = {},
+  ) {
+    const r = await api.vpnImport(name, content, { autoConnect: true, ...opts })
+    if (r.needs_credentials) {
+      setCredFor({ name, content })
+      setCredUser('')
+      setCredPass('')
+      setMsg(`${r.saved} needs a username and password.`)
+    } else {
+      setCredFor(null)
+      setCredUser('')
+      setCredPass('')
+      setMsg(`Imported ${r.saved} — connecting…`)
+    }
+    if (r.status) setStatus(r.status)
+    await refresh()
+  }
+
+  async function onImport(file: File) {
+    const content = await file.text()
+    await runImport(file.name, content)
+    if (importRef.current) importRef.current.value = ''
+  }
+
+  const submitCreds = guard(async () => {
+    if (!credFor) return
+    if (!credUser || !credPass) throw new ApiError(400, 'Enter both a username and a password')
+    if (credFor.content != null) {
+      await runImport(credFor.name, credFor.content, { username: credUser, password: credPass })
+    } else {
+      await api.vpnSetCredentials(credFor.name, credUser, credPass)
+      setMsg(`Credentials updated for ${credFor.name}`)
+      setCredFor(null)
+      setCredUser('')
+      setCredPass('')
+      await refresh()
+    }
+  })
+
+  const clearCreds = (name: string) =>
+    guard(async () => {
+      await api.vpnClearCredentials(name)
+      setMsg(`Cleared stored credentials for ${name}`)
+      await refresh()
+    })()
 
   const connect = (name: string) =>
     guard(async () => {
@@ -102,6 +168,7 @@ export function VpnPanel() {
   }
 
   const connected = status?.connected ?? false
+  const failed = status?.state === 'failed'
   // Ready to connect only when openvpn is installed AND the scoped sudo rule is
   // in place (vpn-setup.sh was run). Either gap surfaces the setup banner and
   // keeps Connect disabled, so Connect never fails on a sudo prompt. (SENT-35)
@@ -142,20 +209,41 @@ export function VpnPanel() {
       <section className={`vpn-status-card${connected ? ' on' : ''}`}>
         <div className="vpn-status-head">
           <span className={`auth-dot ${connected ? 'on' : 'off'}`} />
-          <strong>{connected ? 'Connected' : 'Disconnected'}</strong>
-          {connected && status?.tun_ip && <span className="vpn-ip mono">{status.tun_ip}</span>}
+          <strong>
+            {connected
+              ? 'Connected'
+              : connecting
+                ? 'Connecting…'
+                : failed
+                  ? 'Connection failed'
+                  : 'Disconnected'}
+          </strong>
+          {connected && status?.tun_ip && (
+            <>
+              <span className="muted">—</span>
+              <span className="vpn-ip mono">{status.tun_ip}</span>
+            </>
+          )}
+          {(connecting || failed) && status?.config && (
+            <span className="backend-tag">{status.config}</span>
+          )}
           {connected && status?.config && <span className="backend-tag">{status.config}</span>}
           <div className="vpn-status-actions">
             <button className="ghost-btn sm" type="button" onClick={refresh}>
               <RefreshIcon size={13} /> Refresh
             </button>
-            {connected && (
+            {(connected || connecting || failed) && (
               <button className="ghost-btn sm" type="button" onClick={disconnect} disabled={busy}>
                 Disconnect
               </button>
             )}
           </div>
         </div>
+        {failed && status?.detail && (
+          <p className="vpn-reach-result bad" role="alert">
+            {status.detail}
+          </p>
+        )}
         {!connected && status && status.log_tail.length > 0 && (
           <pre className="vpn-log mono">{status.log_tail.join('\n')}</pre>
         )}
@@ -210,7 +298,74 @@ export function VpnPanel() {
       <section className="vpn-configs">
         <div className="key-section-head">Saved profiles</div>
         <div className="field vpn-upload">
-          <span className="field-label">Upload a .ovpn profile (from THM / HTB / your provider)</span>
+          <span className="field-label">
+            Import a .ovpn profile (from THM / HTB / your provider) and connect in one step
+          </span>
+          <label
+            className={`primary-btn sm file-btn${busy || !setupReady ? ' disabled' : ''}`}
+          >
+            <ArrowRightIcon size={14} /> Import &amp; connect
+            <input
+              ref={importRef}
+              type="file"
+              accept=".ovpn"
+              aria-label="Import and connect .ovpn profile"
+              disabled={busy || !setupReady}
+              className="sr-only"
+              onChange={(e) => {
+                const f = e.target.files?.[0]
+                if (f) guard(() => onImport(f))()
+              }}
+            />
+          </label>
+        </div>
+        {credFor && (
+          <form
+            className="field vpn-creds"
+            onSubmit={(e) => {
+              e.preventDefault()
+              submitCreds()
+            }}
+          >
+            <span className="field-label">
+              {credFor.name} requires a username and password. They are stored on the agent host
+              (0600) and never shown again.
+            </span>
+            <input
+              className="ne-input mono"
+              type="text"
+              placeholder="Username"
+              aria-label="VPN username"
+              autoComplete="off"
+              value={credUser}
+              onChange={(e) => setCredUser(e.target.value)}
+              disabled={busy}
+            />
+            <input
+              className="ne-input mono"
+              type="password"
+              placeholder="Password"
+              aria-label="VPN password"
+              autoComplete="new-password"
+              value={credPass}
+              onChange={(e) => setCredPass(e.target.value)}
+              disabled={busy}
+            />
+            <button className="primary-btn sm" type="submit" disabled={busy}>
+              {credFor.content != null ? 'Save & connect' : 'Save credentials'}
+            </button>
+            <button
+              className="ghost-btn sm"
+              type="button"
+              onClick={() => setCredFor(null)}
+              disabled={busy}
+            >
+              Cancel
+            </button>
+          </form>
+        )}
+        <div className="field vpn-upload">
+          <span className="field-label">Or upload without connecting</span>
           <label className={`ghost-btn sm file-btn${busy ? ' disabled' : ''}`}>
             <PaperclipIcon size={14} /> Choose .ovpn file
             <input
@@ -236,6 +391,33 @@ export function VpnPanel() {
             return (
               <li key={name} className="vpn-config-item">
                 <code className="rule-pattern">{name}</code>
+                {creds[name] && (
+                  <>
+                    <span className="backend-tag">credentials stored</span>
+                    <button
+                      className="ghost-btn sm"
+                      type="button"
+                      onClick={() => {
+                        setCredFor({ name, content: null })
+                        setCredUser('')
+                        setCredPass('')
+                      }}
+                      disabled={busy}
+                      aria-label={`Update credentials for ${name}`}
+                    >
+                      Update
+                    </button>
+                    <button
+                      className="ghost-btn sm"
+                      type="button"
+                      onClick={() => clearCreds(name)}
+                      disabled={busy}
+                      aria-label={`Clear credentials for ${name}`}
+                    >
+                      Clear
+                    </button>
+                  </>
+                )}
                 {active ? (
                   <span className="vpn-active-tag">active</span>
                 ) : (

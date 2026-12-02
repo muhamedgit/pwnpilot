@@ -23,6 +23,7 @@ import type {
   SettingsUpdate,
   SmokeTestResult,
   StreamMessage,
+  VpnImportResult,
   VpnReach,
   VpnStatus,
 } from './types'
@@ -140,7 +141,29 @@ export const api = {
 
   // VPN manager (Phase 5) — THM/HTB/OpenVPN
   vpnStatus: () => req<VpnStatus>('/vpn/status'),
-  vpnConfigs: () => req<{ configs: string[] }>('/vpn/configs').then((r) => r.configs),
+  vpnConfigs: () =>
+    req<{ configs: string[]; credentials?: Record<string, boolean> }>('/vpn/configs').then((r) => ({
+      configs: r.configs,
+      credentials: r.credentials ?? {},
+    })),
+  vpnImport: (
+    name: string,
+    content: string,
+    opts: { autoConnect?: boolean; username?: string; password?: string } = {},
+  ) =>
+    req<VpnImportResult>('/vpn/import', {
+      method: 'POST',
+      body: JSON.stringify({ name, content, autoConnect: opts.autoConnect ?? true, ...opts }),
+    }),
+  vpnSetCredentials: (name: string, username: string, password: string) =>
+    req<{ ok: boolean }>(`/vpn/configs/${encodeURIComponent(name)}/credentials`, {
+      method: 'PUT',
+      body: JSON.stringify({ username, password }),
+    }),
+  vpnClearCredentials: (name: string) =>
+    req<{ ok: boolean }>(`/vpn/configs/${encodeURIComponent(name)}/credentials`, {
+      method: 'DELETE',
+    }),
   vpnUpload: (name: string, content: string) =>
     req<{ ok: boolean; name: string }>('/vpn/upload', {
       method: 'POST',
