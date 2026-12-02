@@ -290,10 +290,21 @@ export interface SmokeTestResult {
 }
 
 // --- VPN manager (Phase 5) ---
+export type VpnState = 'down' | 'connecting' | 'connected' | 'failed'
+
+export interface VpnImportResult {
+  ok?: boolean
+  saved: string
+  needs_credentials: boolean
+  status?: VpnStatus
+}
+
 export interface VpnStatus {
   installed: boolean
   sudo_ready: boolean // scoped passwordless-sudo rule present (vpn-setup.sh run)
   connected: boolean
+  state?: VpnState // down | connecting | connected | failed
+  detail?: string | null // failure reason
   config: string | null
   tun_ip: string | null
   iface: string
