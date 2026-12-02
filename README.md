@@ -62,7 +62,25 @@ Browser ──SSH tunnel──▶ Vite/React (5173) ──/api proxy──▶ Fa
   models** for chat — install it and PwnPilot can pull a hardware-matched model for you
 - A Linux pentest host with your tools (Kali recommended)
 
-## Install
+## Run with Docker (easiest — any OS)
+
+The simplest way to run everything (panel, chat, **agent runs, and VPN**) on
+Windows, macOS, or Linux, with no WSL/`uv`/tooling setup by hand:
+
+```bash
+git clone <your-private-repo-url> pwnpilot && cd pwnpilot
+docker compose up --build        # first run builds the image
+# open http://localhost:5173
+```
+
+Authenticate the CLI once (`docker compose exec backend claude`), upload a lab
+`.ovpn` in **Settings → Network / VPN**, and you're running. The Linux pentest
+environment and OpenVPN are baked into the image — nothing else to install. Full
+details, auth, and VPN notes: **[docs/DOCKER.md](docs/DOCKER.md)**.
+
+The native setup below is still available if you'd rather not use Docker.
+
+## Install (native)
 
 ```bash
 # 1) get PentestGPT (if you don't have it)

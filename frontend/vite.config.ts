@@ -10,7 +10,9 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/api': {
-        target: 'http://127.0.0.1:8800',
+        // Default to localhost (native dev); in Docker the backend is another
+        // container, so docker-compose sets VITE_PROXY_TARGET=http://backend:8800.
+        target: process.env.VITE_PROXY_TARGET || 'http://127.0.0.1:8800',
         changeOrigin: true,
       },
     },
