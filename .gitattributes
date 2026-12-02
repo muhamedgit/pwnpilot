@@ -1,3 +1,9 @@
 # Keep shell scripts LF-only so they run under WSL/Linux even from a Windows
 # checkout (CRLF would break the shebang / produce $'\r' errors).
 *.sh text eol=lf
+
+# Docker build files must be LF too — CRLF in a Dockerfile RUN line or the
+# compose file can break the shell inside the Linux image.
+Dockerfile text eol=lf
+docker-compose.yml text eol=lf
+.dockerignore text eol=lf

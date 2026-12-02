@@ -1,0 +1,73 @@
+# PwnPilot — one-command run on any machine with Docker.
+#
+#   docker compose up --build        # first time (builds the image)
+#   docker compose up                # subsequent runs
+#   open http://localhost:5173
+#
+# The backend + PentestGPT agent run in the `backend` container (Linux, with the
+# pentest tooling baked in). The Vite frontend runs in a `node` container and
+# proxies /api to the backend. Both ports publish to the host loopback only, so
+# nothing is exposed to the LAN (reach a remote host over an SSH tunnel as usual).
+#
+# See docs/DOCKER.md for auth (claude/codex) and VPN notes.
+
+services:
+  backend:
+    build:
+      context: .
+    image: pwnpilot-backend
+    # Published to 127.0.0.1 only — never the LAN (CLAUDE.md).
+    ports:
+      - "127.0.0.1:8800:8800"
+    # The VPN manager runs openvpn *inside* this container, so it needs the TUN
+    # device and NET_ADMIN. No sudoers setup on the host — the image already has
+    # the scoped rule baked in.
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - "/dev/net/tun:/dev/net/tun"
+    volumes:
+      # Operator data that must survive restarts: chats, uploaded .ovpn configs,
+      # config file, and agent run artifacts.
+      - pwnpilot-data:/data
+      - pwnpilot-runs:/opt/PentestGPT/pentestgpt_agent/runs
+      # Vendor CLI auth persists here. Authenticate once with:
+      #   docker compose exec backend claude            (or: claude setup-token)
+      #   docker compose exec backend codex login
+      - pwnpilot-claude:/root/.claude
+      - pwnpilot-codex:/root/.codex
+      # To reuse auth you've ALREADY done on the host instead, comment the two
+      # named volumes above and bind-mount your host creds (adjust the path):
+      # - ${HOME}/.claude:/root/.claude
+      # - ${HOME}/.codex:/root/.codex
+    environment:
+      # Optional API keys for legacy mode / key-based chat (CLI mode needs none):
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+    restart: unless-stopped
+
+  frontend:
+    image: node:20-bookworm-slim
+    working_dir: /app
+    # Published to 127.0.0.1 only.
+    ports:
+      - "127.0.0.1:5173:5173"
+    volumes:
+      - ./frontend:/app
+      - pwnpilot-node-modules:/app/node_modules
+    environment:
+      # Across containers the proxy target is the backend service, not localhost.
+      - VITE_PROXY_TARGET=http://backend:8800
+    # Install deps if the (named-volume) node_modules is empty, then run Vite
+    # bound to 0.0.0.0 so the published port is reachable.
+    command: sh -c "[ -d node_modules/vite ] || npm install; npm run dev -- --host 0.0.0.0"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  pwnpilot-data:
+  pwnpilot-runs:
+  pwnpilot-claude:
+  pwnpilot-codex:
+  pwnpilot-node-modules:

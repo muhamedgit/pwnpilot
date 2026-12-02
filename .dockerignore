@@ -1,0 +1,14 @@
+# Keep the build context small and the image clean.
+.git
+**/node_modules
+**/.venv
+backend/.venv
+frontend/dist
+frontend/node_modules
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.ruff_cache
+.mypy_cache
+docs/BOARD.md
+*.log
