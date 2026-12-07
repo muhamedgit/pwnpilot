@@ -11,6 +11,7 @@ available plans: a **Claude** subscription (lots of Sonnet headroom) and a
 | **Orchestrator** | Opus (you, in the main thread) | Plan, split tasks, review, integrate, decide | Always — the brain. Spend Opus on judgment, not boilerplate. |
 | **Implementer** | **Sonnet 5.5** (`implementer` subagent) | Build one scoped feature/fix, run lint+tests, return a diff | **Default workhorse.** Most coding goes here. |
 | **Reviewer** | Sonnet 5.5 (`reviewer` subagent) or `/code-review` | Find bugs / scope creep / rule breaks before merge | Every non-trivial diff. |
+| **Critic** | Sonnet 5.5 (`critic` subagent) | Propose concrete improvements **and** fixes (correctness, simplification, robustness, UX, usefulness-for-students) | Every change, in a **3-pass refine loop** before merge. |
 | **Codex** | Codex (via `delegate_task`) | A second implementer for small, isolated chunks | **Sparingly** — free plan, little usage. Reserve for when Sonnet is busy or you want an independent take on a small, well-defined task. |
 
 > **Codex budget rule:** do not make Codex the default. Prefer the Sonnet
@@ -31,8 +32,13 @@ available plans: a **Claude** subscription (lots of Sonnet headroom) and a
    (Without `make`: run the commands those targets contain — see the `Makefile`.)
 5. **Review** — run `/code-review` (or the `reviewer` subagent) on the diff.
    Orchestrator fixes small findings directly; sends larger ones back.
-6. **Ship** — when green and reviewed, `/ship` commits, pushes, opens the PR, and
-   watches CI until it's merged or closed.
+6. **Refine (3-pass critic gate)** — before anything merges to `main`, run the
+   **`critic` subagent** on the change, have the implementer apply its `must`
+   items (and worthwhile `nice` ones), and repeat. Do this **up to 3 times**, or
+   stop early when the critic returns **converged**. The critic proposes; the
+   implementer applies; the orchestrator decides.
+7. **Ship** — only once the critic has converged (within 3 passes), green and
+   reviewed: commit, push, open the PR, and watch CI until merged or closed.
 
 ## Rules that keep parallel agents from colliding
 
