@@ -7,6 +7,7 @@ every .ovpn lives under a temp dir. Same safety contract as the rest of the suit
 from __future__ import annotations
 
 import os
+import time
 import types
 from pathlib import Path
 
@@ -26,10 +27,12 @@ SAMPLE_OVPN = (
 def _reset_vpn():
     appmod._vpn_proc = None
     appmod._vpn_meta = {"config": None, "since": None}
+    appmod._vpn_last_disconnect = 0.0
     appmod._sudo_ready_cache = {"value": None, "at": 0.0}
     yield
     appmod._vpn_proc = None
     appmod._vpn_meta = {"config": None, "since": None}
+    appmod._vpn_last_disconnect = 0.0
     appmod._sudo_ready_cache = {"value": None, "at": 0.0}
 
 
@@ -292,3 +295,68 @@ def test_reachable_endpoint(client, monkeypatch):
     monkeypatch.setattr(appmod, "_tun_ip", lambda iface=None: None)
     r2 = client.post("/api/vpn/reachable", json={"host": "10.10.10.5"})
     assert r2.status_code == 422
+
+
+def _fake_lingering_daemon(monkeypatch):
+    monkeypatch.setattr(appmod, "_openvpn_alive", lambda: True)
+    monkeypatch.setattr(appmod, "_tun_ip", lambda iface=None: "10.8.0.5")
+    monkeypatch.setattr(appmod, "_detect_tunnel_iface", lambda: "tun0")
+    monkeypatch.setattr(appmod, "_openvpn_installed", lambda: True)
+    monkeypatch.setattr(appmod, "_sudo_ready", lambda: True)
+
+
+def test_status_down_immediately_after_disconnect(monkeypatch):
+    _fake_lingering_daemon(monkeypatch)
+    appmod._vpn_meta = {"config": None, "since": None}
+    appmod._vpn_last_disconnect = time.time()
+    st = appmod._vpn_status()
+    assert st["state"] == "down"
+    assert st["connected"] is False
+    assert st["tun_ip"] is None
+
+
+def test_disconnect_then_status_is_down(monkeypatch):
+    _fake_lingering_daemon(monkeypatch)
+    monkeypatch.setattr(appmod.subprocess, "run", lambda *a, **k: _ns(0, ""))
+    appmod._vpn_meta = {"config": "lab.ovpn", "since": 1.0}
+    assert appmod._vpn_disconnect()["ok"] is True
+    st = appmod._vpn_status()
+    assert st["state"] == "down"
+    assert st["connected"] is False
+    assert st["tun_ip"] is None
+
+
+def test_status_connected_when_config_active_despite_recent_disconnect(monkeypatch):
+    _fake_lingering_daemon(monkeypatch)
+    # Adversarial: a disconnect was just issued (as _vpn_connect does internally), but an
+    # active config is set, so the fresh connection must not be suppressed.
+    appmod._vpn_meta = {"config": "lab.ovpn", "since": time.time()}
+    appmod._vpn_last_disconnect = time.time()
+    st = appmod._vpn_status()
+    assert st["state"] == "connected"
+    assert st["connected"] is True
+    assert st["tun_ip"] == "10.8.0.5"
+
+
+def test_disconnect_endpoint_then_status_endpoint_is_down(client, monkeypatch):
+    # The ticket's exact repro, through the HTTP routes: disconnect, then an immediate
+    # status poll must not report a stale "connected" even while the daemon/iface drain.
+    _fake_lingering_daemon(monkeypatch)
+    monkeypatch.setattr(appmod.subprocess, "run", lambda *a, **k: _ns(0, ""))
+    appmod._vpn_meta = {"config": "lab.ovpn", "since": 1.0}
+    assert client.post("/api/vpn/disconnect").json()["ok"] is True
+    st = client.get("/api/vpn/status").json()
+    assert st["state"] == "down"
+    assert st["connected"] is False
+    assert st["tun_ip"] is None
+
+
+def test_status_recovers_after_grace_window(monkeypatch):
+    # The down override must be transient: once the grace window elapses, status reports
+    # the honest state again (guards against the window becoming permanent).
+    _fake_lingering_daemon(monkeypatch)
+    appmod._vpn_meta = {"config": None, "since": None}
+    appmod._vpn_last_disconnect = time.time() - (appmod._VPN_DISCONNECT_GRACE + 1)
+    st = appmod._vpn_status()
+    assert st["state"] == "connected"
+    assert st["tun_ip"] == "10.8.0.5"
