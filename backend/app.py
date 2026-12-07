@@ -2150,6 +2150,10 @@ _MAX_OVPN_BYTES = 2_000_000
 # Runtime handle for the openvpn process we launched, and what it was launched for.
 _vpn_proc: subprocess.Popen[bytes] | None = None
 _vpn_meta: dict[str, Any] = {"config": None, "since": None}
+# openvpn exits gracefully after pkill, so the daemon/tun IP can linger briefly. Treat a
+# just-issued disconnect as "down" for a short grace window to suppress that drain race.
+_vpn_last_disconnect: float = 0.0
+_VPN_DISCONNECT_GRACE = 5.0
 
 # Cached result of the scoped passwordless-sudo probe. /api/vpn/status is polled
 # every few seconds and the probe shells out, so a short TTL keeps it cheap.
@@ -2396,7 +2400,7 @@ def _openvpn_argv(cfg: Path, log_path: Path) -> list[str]:
 
 
 def _vpn_disconnect() -> dict[str, Any]:
-    global _vpn_proc, _vpn_meta
+    global _vpn_proc, _vpn_meta, _vpn_last_disconnect
     # openvpn runs as root (via sudo), so our Popen handle may be the sudo shim;
     # stop the actual daemon by pattern under the same scoped sudo rule.
     with contextlib.suppress(Exception):
@@ -2406,6 +2410,7 @@ def _vpn_disconnect() -> dict[str, Any]:
             _vpn_proc.terminate()
     _vpn_proc = None
     _vpn_meta = {"config": None, "since": None}
+    _vpn_last_disconnect = time.time()
     return {"ok": True}
 
 
@@ -2457,6 +2462,14 @@ def _vpn_status() -> dict[str, Any]:
     tun_ip = _tun_ip(iface)
     tail = _vpn_log_tail()
     state, detail = _vpn_state(tun_ip, _openvpn_alive(), tail)
+    # Only when there is no active config: a fresh connect sets _vpn_meta["config"]
+    # right after calling _vpn_disconnect(), so this never hides a reconnect.
+    recently_disconnected = (
+        _vpn_meta.get("config") is None
+        and (time.time() - _vpn_last_disconnect) < _VPN_DISCONNECT_GRACE
+    )
+    if recently_disconnected:
+        state, detail, tun_ip = "down", None, None
     connected = state == "connected"
     return {
         "installed": _openvpn_installed(),
